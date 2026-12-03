@@ -16,7 +16,7 @@ const meta = {
 		<p class="eyebrow">// projects</p>
 		<h1 class="text-accent-2 mt-3 text-[clamp(2rem,8vw,3rem)] leading-[1.1] font-extrabold tracking-[-0.03em]">Dự án</h1>
 		<p class="text-muted mt-3 text-base sm:text-lg">
-			Open source và những công cụ mình tự build để giải quyết vấn đề thật gặp hằng ngày.
+			Dự án và công cụ mình tự build để giải quyết vấn đề thật gặp hằng ngày.
 		</p>
 	</header>
 
@@ -24,7 +24,7 @@ const meta = {
 		{
 			projects.map((p) => (
 				<article
-					class:list={["card project-card p-5 sm:p-8", p.brand && "has-brand"]}
+					class:list={["card project-card p-5 sm:p-8", p.brand && "has-brand", p.shotFit === "contain" && "shots-contain"]}
 					style={p.brand ? `--brand-from:${p.brand.from};--brand-to:${p.brand.to}` : undefined}
 				>
 					<div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
@@ -299,6 +299,16 @@ const meta = {
 		width: 100%;
 		height: auto;
 		display: block;
+	}
+	.shots-contain .shot-stage {
+		grid-template-rows: minmax(0, 1fr);
+	}
+	.shots-contain .shot-slide {
+		min-height: 0;
+	}
+	.shots-contain .shot-slide .shot-img {
+		height: 100%;
+		object-fit: contain;
 	}
 	.browser-frame {
 		overflow: hidden;

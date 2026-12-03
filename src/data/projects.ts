@@ -4,14 +4,21 @@
  */
 
 import type { ImageMetadata } from "astro";
-import riskDark from "@/assets/projects/vulnguard/dashboard-risk-dark.webp";
-import riskLight from "@/assets/projects/vulnguard/dashboard-risk-light.webp";
+import adkAiTools from "@/assets/projects/ai-disk-keeper/ai-tools.webp";
+import adkPreview from "@/assets/projects/ai-disk-keeper/cleanup-preview.webp";
+import adkOverview from "@/assets/projects/ai-disk-keeper/overview.webp";
+import vkAbout from "@/assets/projects/viskey/linux-about.webp";
+import vkGeneralDark from "@/assets/projects/viskey/linux-general-dark.webp";
+import vkGeneralLight from "@/assets/projects/viskey/linux-general-light.webp";
+import vkMacros from "@/assets/projects/viskey/linux-macros.webp";
+import drawDark from "@/assets/projects/vulnguard/asset-drawer-dark.webp";
+import drawLight from "@/assets/projects/vulnguard/asset-drawer-light.webp";
 import invDark from "@/assets/projects/vulnguard/asset-inventory-dark.webp";
 import invLight from "@/assets/projects/vulnguard/asset-inventory-light.webp";
 import conDark from "@/assets/projects/vulnguard/connector-list-dark.webp";
 import conLight from "@/assets/projects/vulnguard/connector-list-light.webp";
-import drawDark from "@/assets/projects/vulnguard/asset-drawer-dark.webp";
-import drawLight from "@/assets/projects/vulnguard/asset-drawer-light.webp";
+import riskDark from "@/assets/projects/vulnguard/dashboard-risk-dark.webp";
+import riskLight from "@/assets/projects/vulnguard/dashboard-risk-light.webp";
 import login from "@/assets/projects/vulnguard/login.webp";
 
 export interface ProjectScreenshot {
@@ -41,9 +48,48 @@ export interface Project {
 	wordmark?: [string, string];
 	/** Optional gallery; the first item is the large hero image */
 	screenshots?: ProjectScreenshot[];
+	/** "contain" letterboxes screenshots that are not 16:10 instead of cropping them */
+	shotFit?: "contain";
 }
 
 export const projects: Project[] = [
+	{
+		description:
+			"AI Disk Keeper là app macOS tìm, giải thích và dọn an toàn phần ổ đĩa mà các công cụ AI coding chiếm dụng. Mặc định nó chỉ đọc khi quét, và gắn cho mỗi mục một mức An toàn / Cần xem / Giữ lại kèm lý do dễ hiểu. App chạy offline, không có telemetry. Bản v1 dành cho macOS 14+, sắp ra mắt bản beta miễn phí.",
+		features: [
+			"Quét dữ liệu của Claude Code, Cursor, Codex, Gemini, Copilot, Windsurf… (~/.claude, ~/.cursor, ~/.codex…)",
+			"Phân loại worktree theo trạng thái git, tìm node_modules, .venv, target/, DerivedData theo từng worktree",
+			"Rà model local (Ollama, LM Studio, Hugging Face) theo từng model, cùng dữ liệu Docker",
+			"Xem trước (dry-run), mặc định chuyển vào Thùng rác và ghi nhật ký thao tác",
+			"Không đụng tới file credential, đăng nhập hay cấu hình",
+		],
+		brand: { from: "#0B847B", to: "#B4615A" },
+		github: "https://github.com/datntpro/ai-disk-keeper",
+		logo: "/images/projects/ai-disk-keeper.svg",
+		name: "AI Disk Keeper",
+		stack: ["Swift", "SwiftUI", "macOS 14+"],
+		wordmark: ["AI Disk ", "Keeper"],
+		screenshots: [
+			{
+				alt: "Màn hình Overview của AI Disk Keeper: dung lượng dọn được an toàn và phần cần xem lại",
+				caption: "Tổng quan",
+				src: adkOverview,
+			},
+			{
+				alt: "Màn hình AI Tools: dung lượng theo từng công cụ và dự án, kèm danh sách mục đã quét",
+				caption: "Dữ liệu AI tools",
+				src: adkAiTools,
+			},
+			{
+				alt: "Hộp thoại xem trước (dry-run) trước khi chuyển các mục vào Thùng rác",
+				caption: "Xem trước khi dọn",
+				src: adkPreview,
+			},
+		],
+		status: "Sắp ra mắt",
+		tagline: "Dọn ổ đĩa cho máy chạy AI coding, biết rõ mình đang xoá gì.",
+		tags: ["macos", "swiftui", "ai-coding", "disk-cleanup"],
+	},
 	{
 		description:
 			"VulnGuard là bộ quét lỗ hổng tự host, chạy ngay trên máy của bạn. Nó chạy song song 9 công cụ bảo mật, gộp các finding trùng nhau giữa các tool và dùng AI viết báo cáo phân tích bằng tiếng Việt, để biết lỗi nằm ở đâu và vì sao nó đáng lo. Ở chế độ local-only, dữ liệu quét không rời khỏi máy.",
@@ -94,5 +140,44 @@ export const projects: Project[] = [
 		status: "Đang phát triển",
 		tagline: "Bộ quét lỗ hổng tự host, giải thích rõ lỗi nằm ở đâu.",
 		tags: ["devsecops", "sast", "sca", "security-scanner"],
+	},
+	{
+		description:
+			"VisKey là bộ gõ tiếng Việt mã nguồn mở (giấy phép MIT) cho macOS 11+, Linux (IBus) và Windows 10/11. Nội dung gõ và cấu hình nằm lại trên máy bạn, không có telemetry. Kết nối mạng duy nhất là kiểm tra bản cập nhật trên GitHub, và có thể tắt.",
+		features: [
+			"Telex và VNI, đặt dấu tự do, chọn kiểu cũ (hòa) hoặc kiểu mới (hoà)",
+			"Kiểm tra âm vị và tự khôi phục từ tiếng Anh (window, software…)",
+			"Gõ không gạch chân",
+			"Gõ tắt giữ kiểu chữ hoa, nhập và xuất được danh sách",
+			"Ghi nhớ chế độ VI/EN theo từng ứng dụng (macOS, Windows)",
+		],
+		brand: { from: "#3044D6", to: "#14B89A" },
+		github: "https://github.com/1vision-work/VisKey",
+		logo: "/images/projects/viskey.svg",
+		name: "VisKey",
+		stack: ["C++17", "Python", "Cocoa", "Win32 / Direct2D", "IBus", "GTK4"],
+		wordmark: ["Vis", "Key"],
+		shotFit: "contain",
+		screenshots: [
+			{
+				alt: "Bảng điều khiển VisKey trên Linux, tab Chung: kiểu gõ, vị trí đặt dấu và cách hiển thị khi gõ",
+				caption: "Cài đặt chung (Linux)",
+				light: vkGeneralLight,
+				src: vkGeneralDark,
+			},
+			{
+				alt: "Bảng điều khiển VisKey trên Linux, tab Gõ tắt: thêm, lọc, nhập và xuất cụm từ",
+				caption: "Gõ tắt (Linux)",
+				src: vkMacros,
+			},
+			{
+				alt: "Bảng điều khiển VisKey trên Linux, tab Giới thiệu với thông báo có bản cập nhật",
+				caption: "Giới thiệu (Linux)",
+				src: vkAbout,
+			},
+		],
+		status: "Beta",
+		tagline: "Bộ gõ tiếng Việt Telex/VNI cho macOS, Linux và Windows.",
+		tags: ["vietnamese-ime", "telex", "vni", "open-source"],
 	},
 ];
