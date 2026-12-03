@@ -30,14 +30,31 @@ export interface ProjectScreenshot {
 	caption: string;
 }
 
+/** Lifecycle stage: drives the status colour in the terminal hero and the status dot */
+export type ProjectStage = "soon" | "dev" | "beta" | "stable";
+
+export interface ProjectFeature {
+	/** Iconify name, e.g. "tabler:scan" */
+	icon: string;
+	text: string;
+}
+
 export interface Project {
+	/** URL fragment on /projects/ (#slug) and the folder name shown in the terminal */
+	slug: string;
 	name: string;
 	tagline: string;
 	/** 2–3 sentences */
 	description: string;
-	features: string[];
+	features: ProjectFeature[];
 	stack: string[];
+	/** Human label, e.g. "Sắp ra mắt" */
 	status: string;
+	stage: ProjectStage;
+	/** Short platform label for the terminal / chips, e.g. "macOS 14+" */
+	platform: string;
+	/** Operating systems it runs on natively (counted in the stats strip) */
+	os: string[];
 	github: string;
 	tags: string[];
 	/** Optional logo path under /public (e.g. /images/projects/x.svg) */
@@ -57,16 +74,32 @@ export const projects: Project[] = [
 		description:
 			"AI Disk Keeper là app macOS tìm, giải thích và dọn an toàn phần ổ đĩa mà các công cụ AI coding chiếm dụng. Mặc định nó chỉ đọc khi quét, và gắn cho mỗi mục một mức An toàn / Cần xem / Giữ lại kèm lý do dễ hiểu. App chạy offline, không có telemetry. Bản v1 dành cho macOS 14+, sắp ra mắt bản beta miễn phí.",
 		features: [
-			"Quét dữ liệu của Claude Code, Cursor, Codex, Gemini, Copilot, Windsurf… (~/.claude, ~/.cursor, ~/.codex…)",
-			"Phân loại worktree theo trạng thái git, tìm node_modules, .venv, target/, DerivedData theo từng worktree",
-			"Rà model local (Ollama, LM Studio, Hugging Face) theo từng model, cùng dữ liệu Docker",
-			"Xem trước (dry-run), mặc định chuyển vào Thùng rác và ghi nhật ký thao tác",
-			"Không đụng tới file credential, đăng nhập hay cấu hình",
+			{
+				icon: "tabler:scan",
+				text: "Quét dữ liệu của Claude Code, Cursor, Codex, Gemini, Copilot, Windsurf… (~/.claude, ~/.cursor, ~/.codex…)",
+			},
+			{
+				icon: "tabler:git-branch",
+				text: "Phân loại worktree theo trạng thái git, tìm node_modules, .venv, target/, DerivedData theo từng worktree",
+			},
+			{
+				icon: "tabler:cpu",
+				text: "Rà model local (Ollama, LM Studio, Hugging Face) theo từng model, cùng dữ liệu Docker",
+			},
+			{
+				icon: "tabler:eye",
+				text: "Xem trước (dry-run), mặc định chuyển vào Thùng rác và ghi nhật ký thao tác",
+			},
+			{ icon: "tabler:lock", text: "Không đụng tới file credential, đăng nhập hay cấu hình" },
 		],
 		brand: { from: "#0B847B", to: "#B4615A" },
 		github: "https://github.com/datntpro/ai-disk-keeper",
 		logo: "/images/projects/ai-disk-keeper.svg",
 		name: "AI Disk Keeper",
+		os: ["macOS"],
+		platform: "macOS 14+",
+		slug: "ai-disk-keeper",
+		stage: "soon",
 		stack: ["Swift", "SwiftUI", "macOS 14+"],
 		wordmark: ["AI Disk ", "Keeper"],
 		screenshots: [
@@ -94,16 +127,29 @@ export const projects: Project[] = [
 		description:
 			"VulnGuard là bộ quét lỗ hổng tự host, chạy ngay trên máy của bạn. Nó chạy song song 9 công cụ bảo mật, gộp các finding trùng nhau giữa các tool và dùng AI viết báo cáo phân tích bằng tiếng Việt, để biết lỗi nằm ở đâu và vì sao nó đáng lo. Ở chế độ local-only, dữ liệu quét không rời khỏi máy.",
 		features: [
-			"Chạy song song SAST, SCA, IaC, container và secrets (Semgrep, Trivy, Checkov, Grype, Gitleaks…)",
-			"Gộp finding trùng giữa các công cụ, giảm false positive nhờ AI (Ollama local hoặc Claude API)",
-			"Quét web bằng Nuclei trên các URL do Katana crawl",
-			"Dashboard rủi ro, đăng nhập và phân quyền ADMIN / ANALYST / VIEWER",
-			"Xuất báo cáo PDF tiếng Việt, Markdown và JSON",
+			{
+				icon: "tabler:stack-2",
+				text: "Chạy song song SAST, SCA, IaC, container và secrets (Semgrep, Trivy, Checkov, Grype, Gitleaks…)",
+			},
+			{
+				icon: "tabler:git-merge",
+				text: "Gộp finding trùng giữa các công cụ, giảm false positive nhờ AI (Ollama local hoặc Claude API)",
+			},
+			{ icon: "tabler:world", text: "Quét web bằng Nuclei trên các URL do Katana crawl" },
+			{
+				icon: "tabler:activity",
+				text: "Dashboard rủi ro, đăng nhập và phân quyền ADMIN / ANALYST / VIEWER",
+			},
+			{ icon: "tabler:file-text", text: "Xuất báo cáo PDF tiếng Việt, Markdown và JSON" },
 		],
 		brand: { from: "#5B5BF7", to: "#2DD4E8" },
 		github: "https://github.com/datntpro/VulnGuard",
 		logo: "/images/projects/vulnguard.svg",
 		name: "VulnGuard",
+		os: [],
+		platform: "Self-host · Docker",
+		slug: "vulnguard",
+		stage: "dev",
 		stack: ["Python", "FastAPI", "Docker", "Ollama", "Semgrep", "Trivy", "Nuclei"],
 		wordmark: ["Vuln", "Guard"],
 		screenshots: [
@@ -145,16 +191,26 @@ export const projects: Project[] = [
 		description:
 			"VisKey là bộ gõ tiếng Việt mã nguồn mở (giấy phép MIT) cho macOS 11+, Linux (IBus) và Windows 10/11. Nội dung gõ và cấu hình nằm lại trên máy bạn, không có telemetry. Kết nối mạng duy nhất là kiểm tra bản cập nhật trên GitHub, và có thể tắt.",
 		features: [
-			"Telex và VNI, đặt dấu tự do, chọn kiểu cũ (hòa) hoặc kiểu mới (hoà)",
-			"Kiểm tra âm vị và tự khôi phục từ tiếng Anh (window, software…)",
-			"Gõ không gạch chân",
-			"Gõ tắt giữ kiểu chữ hoa, nhập và xuất được danh sách",
-			"Ghi nhớ chế độ VI/EN theo từng ứng dụng (macOS, Windows)",
+			{
+				icon: "tabler:keyboard",
+				text: "Telex và VNI, đặt dấu tự do, chọn kiểu cũ (hòa) hoặc kiểu mới (hoà)",
+			},
+			{
+				icon: "tabler:text-spellcheck",
+				text: "Kiểm tra âm vị và tự khôi phục từ tiếng Anh (window, software…)",
+			},
+			{ icon: "tabler:cursor-text", text: "Gõ không gạch chân" },
+			{ icon: "tabler:bolt", text: "Gõ tắt giữ kiểu chữ hoa, nhập và xuất được danh sách" },
+			{ icon: "tabler:apps", text: "Ghi nhớ chế độ VI/EN theo từng ứng dụng (macOS, Windows)" },
 		],
 		brand: { from: "#3044D6", to: "#14B89A" },
 		github: "https://github.com/1vision-work/VisKey",
 		logo: "/images/projects/viskey.svg",
 		name: "VisKey",
+		os: ["macOS", "Linux", "Windows"],
+		platform: "macOS · Linux · Windows",
+		slug: "viskey",
+		stage: "beta",
 		stack: ["C++17", "Python", "Cocoa", "Win32 / Direct2D", "IBus", "GTK4"],
 		wordmark: ["Vis", "Key"],
 		shotFit: "contain",
