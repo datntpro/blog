@@ -1,0 +1,151 @@
+---
+import vietqrCard from "@/assets/support/vietqr-techcombank.png";
+import CopyRow from "@/components/support/CopyRow.astro";
+import QrSlot from "@/components/support/QrSlot.astro";
+import { support } from "@/data/support";
+import PageLayout from "@/layouts/Base.astro";
+
+const meta = {
+	description: "Mời mình một ly cà phê qua VietQR (Techcombank) hoặc MoMo.",
+	title: "Buy me a coffee",
+};
+---
+
+<PageLayout meta={meta} width="wide">
+	<header class="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+		<div>
+			<p class="eyebrow">// support</p>
+			<h1
+				class="text-accent-2 mt-3 text-[clamp(2.2rem,9vw,3.5rem)] leading-[1.05] font-extrabold tracking-[-0.035em]"
+			>
+				Buy me a <span class="text-accent-strong font-mono tracking-tight"
+					>coffee<span aria-hidden="true" class="caret">_</span></span
+				>
+			</h1>
+		</div>
+		<p class="text-muted max-w-md text-base">
+			Nếu blog hoặc công cụ của mình hữu ích với bạn, một ly cà phê là động lực lớn để mình viết và làm tiếp.
+		</p>
+	</header>
+
+	<div class="card overflow-hidden">
+		<div class="border-line bg-surface-2 flex items-center gap-1.5 border-b px-3.5 py-3">
+			<i class="bg-line h-2.5 w-2.5 rounded-full"></i>
+			<i class="bg-line h-2.5 w-2.5 rounded-full"></i>
+			<i class="bg-line h-2.5 w-2.5 rounded-full"></i>
+			<span class="text-muted ms-auto font-mono text-[11px]">guest@blog: ~/coffee</span>
+		</div>
+		<div class="px-4 py-5 font-mono text-[13px] leading-7 sm:px-7 sm:py-6">
+			<div><span class="text-accent-strong">guest@blog</span>:~$ sudo make coffee</div>
+			<div class="text-muted">[sudo] password for guest: ••••••••</div>
+			<div>
+				<span class="text-accent-strong">✓ access granted</span>{" "}
+				<span class="text-muted">· cảm ơn bạn đã ghé</span>
+			</div>
+			<div class="mt-3"><span class="text-accent-strong">guest@blog</span>:~$ cat coffee/how-to-pay</div>
+			<div class="text-muted"># chọn một cách, quét mã hoặc sao chép số. lời nhắn: {support.memo}</div>
+
+			<div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+				<section aria-label="vietqr" class="payload">
+					<p class="payload-tab">./vietqr</p>
+					<div class="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
+						<QrSlot
+							alt={`Mã VietQR ${support.bank.name} để chuyển tiền đến ${support.holder}`}
+							src={vietqrCard}
+						/>
+						<div class="w-full min-w-0">
+							<p class="text-muted"># quét bằng app ngân hàng bất kỳ</p>
+							<dl class="mt-1">
+								<CopyRow label="bank" value={support.bank.name} />
+								<CopyRow
+									copy
+									copyValue={support.bank.account}
+									label="account"
+									value={support.bank.accountDisplay}
+								/>
+								<CopyRow label="holder" value={support.holder} />
+								<CopyRow label="memo" value={support.memo} />
+							</dl>
+						</div>
+					</div>
+				</section>
+
+				<section aria-label="momo" class="payload">
+					<p class="payload-tab">./momo</p>
+					<div class="w-full min-w-0">
+						<p class="text-muted"># chuyển qua app MoMo bằng số điện thoại</p>
+						<dl class="mt-1">
+							<CopyRow copy copyValue={support.momo.phone} label="phone" value={support.momo.phoneDisplay} />
+							<CopyRow label="holder" value={support.holder} />
+							<CopyRow label="memo" value={support.memo} />
+						</dl>
+					</div>
+				</section>
+			</div>
+
+			<div class="mt-5"><span class="text-accent-strong">guest@blog</span>:~$ <span class="cursor"></span></div>
+		</div>
+	</div>
+
+	<p class="text-muted mt-6 font-mono text-xs">&gt; bài viết và note vẫn miễn phí. ủng hộ là tự nguyện.</p>
+</PageLayout>
+
+<script>
+	function initCopy() {
+		for (const btn of document.querySelectorAll<HTMLButtonElement>(".copy-btn")) {
+			if (btn.dataset.bound) continue;
+			btn.dataset.bound = "1";
+			btn.addEventListener("click", async () => {
+				const value = btn.dataset.copy ?? "";
+				try {
+					await navigator.clipboard.writeText(value);
+				} catch {
+					const ta = document.createElement("textarea");
+					ta.value = value;
+					ta.setAttribute("readonly", "");
+					ta.style.position = "fixed";
+					ta.style.opacity = "0";
+					document.body.appendChild(ta);
+					ta.select();
+					document.execCommand("copy");
+					ta.remove();
+				}
+				btn.textContent = "copied";
+				window.setTimeout(() => {
+					btn.textContent = "copy";
+				}, 1500);
+			});
+		}
+	}
+	initCopy();
+	document.addEventListener("astro:page-load", initCopy);
+</script>
+
+<style>
+	.payload {
+		position: relative;
+		border: 1px dashed var(--color-line);
+		border-radius: 14px;
+		padding: 26px 18px 18px;
+		background: color-mix(in oklch, var(--color-surface-2) 60%, transparent);
+	}
+	.payload-tab {
+		position: absolute;
+		top: -0.8rem;
+		left: 14px;
+		padding: 0 8px;
+		background: var(--color-surface);
+		color: var(--color-accent-strong);
+		font-weight: 700;
+	}
+	.cursor {
+		display: inline-block;
+		width: 0.6em;
+		height: 1.1em;
+		vertical-align: -0.2em;
+		background: var(--color-accent);
+	}
+	.caret {
+		color: var(--color-accent);
+	}
+</style>
