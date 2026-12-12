@@ -5,6 +5,7 @@ import { Icon } from "astro-icon/components";
 import avatar from "@/assets/avatar.jpg";
 import PostCard from "@/components/blog/PostCard.astro";
 import FormattedDate from "@/components/FormattedDate.astro";
+import NewsletterCard from "@/components/NewsletterCard.astro";
 import Terminal from "@/components/Terminal.astro";
 import YouTubeSection from "@/components/YouTubeSection.astro";
 import { getAllPosts, getUniqueTagsWithCount } from "@/data/post";
@@ -28,6 +29,9 @@ const firstYear = Math.min(
 	new Date().getFullYear(),
 );
 const years = Math.max(1, new Date().getFullYear() - firstYear + 1);
+
+// MOCKUP: chọn phương án qua NL_VARIANT=A|B khi chạy dev
+const nlVariant = process.env.NL_VARIANT ?? "A";
 
 const featured = posts.find((p) => p.data.pinned) ?? posts[0];
 const latest = posts.filter((p) => p !== featured).slice(0, 3);
@@ -162,6 +166,9 @@ const sevClass = {
 		}
 	</dl>
 
+	<!-- newsletter, phương án A (mockup) -->
+	{nlVariant === "A" && <div class="mb-16 sm:mb-20" data-reveal><NewsletterCard variant="hero" /></div>}
+
 	<!-- latest posts -->
 	{
 		featured && (
@@ -214,6 +221,7 @@ const sevClass = {
 						</ul>
 					)}
 				</div>
+				{nlVariant === "B" && <div class="mt-4"><NewsletterCard variant="compact" /></div>}
 			</section>
 		)
 	}
