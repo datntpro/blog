@@ -1,8 +1,8 @@
 ---
+import { featuredVideo, socialLinks } from "@/data/profile";
 import ArtA from "./yt-art/ArtA.astro";
 import ArtB from "./yt-art/ArtB.astro";
 import ArtC from "./yt-art/ArtC.astro";
-import { featuredVideo, socialLinks } from "@/data/profile";
 
 const { url, handle } = socialLinks.youtube;
 const variant = import.meta.env.PUBLIC_YT_ART ?? "a";
