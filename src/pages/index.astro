@@ -30,9 +30,6 @@ const firstYear = Math.min(
 );
 const years = Math.max(1, new Date().getFullYear() - firstYear + 1);
 
-// MOCKUP: chọn phương án qua NL_VARIANT=A|B khi chạy dev
-const nlVariant = process.env.NL_VARIANT ?? "A";
-
 const featured = posts.find((p) => p.data.pinned) ?? posts[0];
 const latest = posts.filter((p) => p !== featured).slice(0, 3);
 const featuredReading = featured
@@ -166,8 +163,8 @@ const sevClass = {
 		}
 	</dl>
 
-	<!-- newsletter, phương án A (mockup) -->
-	{nlVariant === "A" && <div class="mb-16 sm:mb-20" data-reveal><NewsletterCard variant="hero" /></div>}
+	<!-- newsletter -->
+	<div class="mb-16 sm:mb-20" data-reveal><NewsletterCard /></div>
 
 	<!-- latest posts -->
 	{
@@ -221,7 +218,6 @@ const sevClass = {
 						</ul>
 					)}
 				</div>
-				{nlVariant === "B" && <div class="mt-4"><NewsletterCard variant="compact" /></div>}
 			</section>
 		)
 	}
