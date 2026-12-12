@@ -1,0 +1,50 @@
+---
+// Phương án C: AI agent trong terminal đang "quay video"
+const { handle } = Astro.props;
+---
+
+<svg aria-hidden="true" class="yt-art yt-c absolute inset-0 h-full w-full" font-family="var(--font-mono), ui-monospace, monospace" preserveAspectRatio="xMidYMid slice" viewBox="0 0 400 225">
+	<!-- viewfinder corners -->
+	<g fill="none" stroke="#5eead4" stroke-linecap="round" stroke-opacity=".7" stroke-width="2">
+		<path d="M14 34V14h20M366 14h20v20M386 191v20h-20M34 211H14v-20"></path>
+	</g>
+	<!-- REC -->
+	<circle class="c-rec" cx="30" cy="30" fill="#ff0033" r="4.5"></circle>
+	<text fill="#fff" font-size="10.5" font-weight="700" x="42" y="34">REC</text>
+	<text class="c-time" fill="#fff" fill-opacity=".6" font-size="10.5" text-anchor="end" x="376" y="34">00:00:42</text>
+	<!-- terminal -->
+	<rect fill="#000" fill-opacity=".35" height="92" rx="8" stroke="#5eead4" stroke-opacity=".25" width="316" x="42" y="52"></rect>
+	<g font-size="10.5">
+		<text fill="#34d399" x="56" y="74">❯ agent record --scene "demo"</text>
+		<text class="c-l1" fill="#5eead4" fill-opacity=".6" x="56" y="92">✓ spawn sandbox vm</text>
+		<text class="c-l2" fill="#5eead4" fill-opacity=".6" x="56" y="108">✓ run walkthrough</text>
+		<text class="c-l3" fill="#fff" fill-opacity=".85" x="56" y="124">⠋ rendering frames<tspan class="c-cursor" fill="#34d399">▍</tspan></text>
+	</g>
+	<!-- tiny agent -->
+	<g class="c-bot" stroke="#34d399" stroke-width="1.6" fill="none">
+		<rect height="16" rx="4" width="22" x="330" y="158"></rect>
+		<circle cx="337" cy="166" fill="#34d399" r="1.6" stroke="none"></circle><circle cx="345" cy="166" fill="#34d399" r="1.6" stroke="none"></circle>
+		<path d="M341 158v-5"></path>
+	</g>
+	<!-- label -->
+	<rect fill="#ff0033" height="20" rx="5" width="28" x="46" y="168"></rect>
+	<path d="M56 173v10l9-5z" fill="#fff"></path>
+	<text fill="#fff" font-size="12" font-weight="700" x="82" y="183">{handle}</text>
+	<text fill="#fff" fill-opacity=".5" font-size="10" x="46" y="204">AI agent tự quay demo</text>
+</svg>
+
+<style>
+	.c-rec { animation: c-pulse 1.4s ease-in-out infinite; }
+	.c-cursor { animation: c-blink 1s steps(1) infinite; }
+	.c-bot { transform-box: fill-box; transform-origin: center; transition: transform 0.4s var(--ease-out, ease); }
+	.c-l1, .c-l2, .c-l3 { transition: fill-opacity 0.3s; }
+	:global(.yt-placeholder:hover) .c-bot { transform: translateY(-4px) rotate(-6deg); }
+	:global(.yt-placeholder:hover) .c-l1, :global(.yt-placeholder:hover) .c-l2 { fill-opacity: 1; }
+	@keyframes c-pulse { 50% { opacity: 0.25; } }
+	@keyframes c-blink { 50% { opacity: 0; } }
+	@media (prefers-reduced-motion: reduce) {
+		.c-rec, .c-cursor { animation: none; }
+		.c-bot, .c-l1, .c-l2, .c-l3 { transition: none; }
+		:global(.yt-placeholder:hover) .c-bot { transform: none; }
+	}
+</style>

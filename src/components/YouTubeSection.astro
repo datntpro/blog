@@ -1,7 +1,11 @@
 ---
+import ArtA from "./yt-art/ArtA.astro";
+import ArtB from "./yt-art/ArtB.astro";
+import ArtC from "./yt-art/ArtC.astro";
 import { featuredVideo, socialLinks } from "@/data/profile";
 
 const { url, handle } = socialLinks.youtube;
+const variant = import.meta.env.PUBLIC_YT_ART ?? "a";
 const subscribeUrl = `${url}?sub_confirmation=1`;
 const videoId = /^[\w-]{11}$/.test(featuredVideo.id) ? featuredVideo.id : "";
 ---
@@ -66,13 +70,7 @@ const videoId = /^[\w-]{11}$/.test(featuredVideo.id) ? featuredVideo.id : "";
 					rel="noreferrer"
 					target="_blank"
 				>
-					<span class="absolute inset-x-4 top-3 truncate font-mono text-[11px] text-teal-200/70 sm:start-5 sm:top-5 sm:text-[13px]">
-						$ open youtube.com/{handle}
-					</span>
-					<span class="absolute inset-0 m-auto grid h-12 w-[68px] place-items-center rounded-2xl bg-[#ff0033] text-white">
-						<svg aria-hidden="true" class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-					</span>
-					<span class="absolute start-4 bottom-3.5 text-sm font-semibold text-white">{handle}</span>
+					{variant === "b" ? <ArtB handle={handle} /> : variant === "c" ? <ArtC handle={handle} /> : <ArtA handle={handle} />}
 					<span class="sr-only">Mở kênh YouTube</span>
 				</a>
 			)
