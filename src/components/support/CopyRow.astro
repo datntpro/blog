@@ -1,0 +1,29 @@
+---
+interface Props {
+	label: string;
+	value: string;
+	/** Raw value put on the clipboard; defaults to `value` with spaces removed */
+	copyValue?: string;
+	copy?: boolean;
+}
+
+const { label, value, copy = false } = Astro.props;
+const copyValue = Astro.props.copyValue ?? value.replace(/\s+/g, "");
+---
+
+<div class="flex items-center gap-2">
+	<dt class="text-muted w-[4.5rem] shrink-0">{label}:</dt>
+	<dd class="text-accent-2 min-w-0 whitespace-nowrap">{value}</dd>
+	{
+		copy && (
+			<button
+				aria-label={`copy ${label}`}
+				class="chip copy-btn ms-auto !px-2 !py-0"
+				data-copy={copyValue}
+				type="button"
+			>
+				copy
+			</button>
+		)
+	}
+</div>
