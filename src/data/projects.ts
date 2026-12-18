@@ -82,7 +82,7 @@ export interface Project {
 export const projects: Project[] = [
 	{
 		description:
-			"AI Disk Keeper là app macOS tìm, giải thích và dọn an toàn phần ổ đĩa mà các công cụ AI coding chiếm dụng. Mặc định nó chỉ đọc khi quét, và gắn cho mỗi mục một mức An toàn / Cần xem / Giữ lại kèm lý do dễ hiểu. App chạy offline, không có telemetry. Bản v1 dành cho macOS 14+, sắp ra mắt bản beta miễn phí.",
+			"AI Disk Keeper là app desktop tìm, giải thích và dọn an toàn phần ổ đĩa mà các công cụ AI coding chiếm dụng. Mặc định nó chỉ đọc khi quét, và gắn cho mỗi mục một mức An toàn / Cần xem / Giữ lại kèm lý do dễ hiểu. App chạy offline, không có telemetry. App đã phát hành: bản macOS 14+ tải trên GitHub Releases, bản Windows có trên Microsoft Store.",
 		features: [
 			{
 				icon: "tabler:scan",
@@ -113,10 +113,10 @@ export const projects: Project[] = [
 		],
 		logo: "/images/projects/ai-disk-keeper.svg",
 		name: "AI Disk Keeper",
-		os: ["macOS"],
-		platform: "macOS 14+",
+		os: ["macOS", "Windows"],
+		platform: "macOS 14+ · Windows",
 		slug: "ai-disk-keeper",
-		stage: "soon",
+		stage: "stable",
 		stack: ["Swift", "SwiftUI", "macOS 14+"],
 		wordmark: ["AI Disk ", "Keeper"],
 		screenshots: [
@@ -136,7 +136,7 @@ export const projects: Project[] = [
 				src: adkPreview,
 			},
 		],
-		status: "Sắp ra mắt",
+		status: "Đã phát hành",
 		tagline: "Dọn ổ đĩa cho máy chạy AI coding, biết rõ mình đang xoá gì.",
 		tags: ["macos", "swiftui", "ai-coding", "disk-cleanup"],
 	},
