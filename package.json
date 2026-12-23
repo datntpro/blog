@@ -1,8 +1,9 @@
 {
-	"name": "astro-cactus",
+	"name": "dats-blog",
 	"type": "module",
-	"version": "8.2.0",
-	"private": false,
+	"version": "1.0.0",
+	"private": true,
+	"description": "Blog cá nhân của Ngô Tiến Đạt, xây trên Astro, chạy trên Cloudflare Workers",
 	"packageManager": "pnpm@10.28.0",
 	"scripts": {
 		"postinstall": "npm rebuild sharp --force",
