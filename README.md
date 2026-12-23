@@ -127,7 +127,7 @@ Nội dung ghi chú...
 
 ## Deploy
 
-Site build tĩnh ra `./dist` và chạy trên Cloudflare Workers ([`wrangler.json`](wrangler.json): assets từ `./dist`, Worker ở `functions/api/summarize.ts`). Cloudflare tự build lại khi có commit mới trên `main`. Workflow CI (`.github/workflows/ci.yml`) đã được cấu hình để chạy `astro check` và `build` cho push và PR vào `main`, nhưng cần bật GitHub Actions trong tab Actions của repo thì mới chạy. Cách thiết lập CMS và biến môi trường của Worker nằm trong [docs/CMS.md](docs/CMS.md).
+Site build tĩnh ra `./dist` và chạy trên Cloudflare Workers ([`wrangler.json`](wrangler.json): assets từ `./dist`, Worker ở `functions/api/summarize.ts`). Cloudflare tự build lại khi có commit mới trên `main`. Workflow CI (`.github/workflows/ci.yml`) chạy `astro check` và `build` cho push và PR vào `main` (phiên bản pnpm lấy từ `packageManager` trong `package.json`). Cách thiết lập CMS và biến môi trường của Worker nằm trong [docs/CMS.md](docs/CMS.md).
 
 ## Ghi công và giấy phép
 
