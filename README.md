@@ -76,7 +76,7 @@ content/
   notes/        ghi chú (.md/.mdx)
 docs/CMS.md     tài liệu CMS /admin
 functions/      Cloudflare Worker: /api/* và /api/admin/*
-public/         icon.svg, social-card.png, images/
+public/         icon.svg, social-card-1200x630.png (ảnh chia sẻ mặc định, 1200x630; social-card.png giữ cho link cũ), images/
 src/
   components/   component Astro
   data/         dữ liệu trang chủ, projects
