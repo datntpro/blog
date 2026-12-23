@@ -21,6 +21,8 @@ const meta = {
 	description:
 		note.data.description ||
 		`Read about my note posted on: ${note.data.publishDate.toLocaleDateString()}`,
+	ogImage: `/og-note/${note.id}.png`,
+	ogImageMeta: { alt: note.data.title, height: 630, width: 1200 },
 	title: note.data.title,
 };
 ---

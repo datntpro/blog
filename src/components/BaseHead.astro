@@ -9,10 +9,13 @@ type Props = SiteMeta;
 
 const { articleDate, description, ogImage, ogImageMeta, post, title } = Astro.props;
 
+// 1200x630 PNG; new filename so Facebook/Zalo do not reuse the cached old portrait card
+const DEFAULT_SOCIAL_IMAGE = "/social-card-1200x630.png";
+const imageAlt = ogImageMeta?.alt ?? (ogImage ? title : `${siteConfig.title} – ${siteConfig.description}`);
 const titleSeparator = "•";
 const siteTitle = `${title} ${titleSeparator} ${siteConfig.title}`;
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
-const socialImageURL = new URL(ogImage ? ogImage : "/social-card.png", Astro.url).href;
+const socialImageURL = new URL(ogImage ? ogImage : DEFAULT_SOCIAL_IMAGE, Astro.url).href;
 ---
 
 <meta charset="utf-8" />
@@ -51,7 +54,7 @@ const socialImageURL = new URL(ogImage ? ogImage : "/social-card.png", Astro.url
 <meta content={socialImageURL} property="og:image" />
 <meta content={String(ogImageMeta?.width ?? 1200)} property="og:image:width" />
 <meta content={String(ogImageMeta?.height ?? 630)} property="og:image:height" />
-{ogImageMeta && <meta content={ogImageMeta.alt} property="og:image:alt" />}
+<meta content={imageAlt} property="og:image:alt" />
 {
 	articleDate && (
 		<>
@@ -67,7 +70,7 @@ const socialImageURL = new URL(ogImage ? ogImage : "/social-card.png", Astro.url
 <meta content={title} property="twitter:title" />
 <meta content={description} property="twitter:description" />
 <meta content={socialImageURL} property="twitter:image" />
-{ogImageMeta && <meta content={ogImageMeta.alt} name="twitter:image:alt" />}
+<meta content={imageAlt} name="twitter:image:alt" />
 
 {/* Sitemap */}
 <link href="/sitemap-index.xml" rel="sitemap" />
