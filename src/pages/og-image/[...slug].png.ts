@@ -1,8 +1,10 @@
 import type { APIContext, InferGetStaticPropsType } from "astro";
 import satori, { type SatoriOptions } from "satori";
 import sharp from "sharp";
-import RobotoMonoBold from "@/assets/roboto-mono-700.ttf";
-import RobotoMono from "@/assets/roboto-mono-regular.ttf";
+// Roboto Mono (OFL, see roboto-mono-OFL.txt): latin + vietnamese subsets merged into one file per weight,
+// because satori does not fall back between separate files of the same family.
+import RobotoMonoBold from "@/assets/roboto-mono-vi-700.ttf";
+import RobotoMono from "@/assets/roboto-mono-vi-400.ttf";
 import { getAllPosts } from "@/data/post";
 import { getFormattedDate } from "@/utils/date";
 import { readCache, writeToCache } from "./_cacheUtil";

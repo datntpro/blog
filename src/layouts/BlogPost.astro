@@ -1,5 +1,6 @@
 ---
 import { type CollectionEntry, render } from "astro:content";
+import { getImage } from "astro:assets";
 
 import AiSummary from "@/components/blog/AiSummary.astro";
 import Masthead from "@/components/blog/Masthead.astro";
@@ -18,8 +19,13 @@ interface Props {
 }
 
 const { post } = Astro.props;
-const { ogImage, title, description, updatedDate, publishDate, tags } = post.data;
-const socialImage = ogImage ?? `/og-image/${post.id}.png`;
+const { coverImage, ogImage, title, description, updatedDate, publishDate, tags } = post.data;
+// Social image priority: explicit ogImage > post cover (PNG, built at its own size) > generated card.
+const cover = !ogImage && coverImage ? await getImage({ format: "png", src: coverImage.src }) : undefined;
+const socialImage = ogImage ?? cover?.src ?? `/og-image/${post.id}.png`;
+const socialImageMeta = cover
+	? { alt: coverImage!.alt, height: cover.options.height ?? coverImage!.src.height, width: cover.options.width ?? coverImage!.src.width }
+	: { alt: title, height: 630, width: 1200 };
 const articleDate = updatedDate?.toISOString() ?? publishDate.toISOString();
 const { headings, remarkPluginFrontmatter } = await render(post);
 const readingTime: string = remarkPluginFrontmatter.readingTime;
@@ -53,6 +59,7 @@ const railBtn =
 		articleDate,
 		description,
 		ogImage: socialImage,
+		ogImageMeta: socialImageMeta,
 		post: { description, image: socialImage, publishDate, tags, title, updatedDate },
 		title,
 	}}

@@ -34,6 +34,7 @@ export interface SiteMeta {
 		| undefined;
 	description?: string;
 	ogImage?: string | undefined;
+	ogImageMeta?: { alt: string; height: number; width: number } | undefined;
 	title: string;
 }
 
