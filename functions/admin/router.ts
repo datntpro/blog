@@ -59,7 +59,8 @@ export async function handleAdmin(request: Request, env: AdminEnv): Promise<Resp
 				const { target } = await body<{ target?: string }>(request);
 				if (target === "github") return json({ ok: true, ...(await testGithub(env)) });
 				if (target === "ai") return json({ ok: true, ...(await testAi(env)) });
-				if (target === "google") return json({ ok: true, ...(await discoverGoogle(env)) });
+				if (target === "google")
+					return json({ ok: true, ...(await discoverGoogle(env, fetch, true)) });
 				throw new HttpError(400, "unknown_target");
 			}
 

@@ -58,6 +58,22 @@ export async function signServiceAccountJwt(
 	return `${header}.${claims}.${b64url(sig)}`;
 }
 
+const GOOGLE_TIMEOUT_MS = 15_000;
+
+/** fetch with a deadline, so a hanging Google endpoint cannot stall the admin page */
+async function gfetchRaw(fetcher: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+	try {
+		return await fetcher(url, { ...init, signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS) });
+	} catch (e) {
+		const timeout = (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError";
+		throw new HttpError(
+			504,
+			timeout ? "google_timeout" : "google_unreachable",
+			`${timeout ? "Google không phản hồi" : "Không kết nối được Google"} (${new URL(url).host}). Thử lại sau.`,
+		);
+	}
+}
+
 /** access token for the stored service account, cached in KV until shortly before expiry */
 export async function googleToken(env: AdminEnv, fetcher: typeof fetch = fetch): Promise<string> {
 	const kv = requireKv(env);
@@ -67,14 +83,14 @@ export async function googleToken(env: AdminEnv, fetcher: typeof fetch = fetch):
 	if (!raw) throw new HttpError(412, "google_not_configured", "Chưa nhập Google service account");
 	const sa = JSON.parse(raw) as { client_email: string; private_key: string };
 	const assertion = await signServiceAccountJwt(sa, SCOPES);
-	const res = await fetcher("https://oauth2.googleapis.com/token", {
+	const res = await gfetchRaw(fetcher, "https://oauth2.googleapis.com/token", {
 		body: new URLSearchParams({
 			assertion,
 			grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
 		}),
 		method: "POST",
 	});
-	const body = (await res.json()) as {
+	const body = (await res.json().catch(() => ({}))) as {
 		access_token?: string;
 		expires_in?: number;
 		error_description?: string;
@@ -130,7 +146,7 @@ export async function gget<T>(
 	fetcher: typeof fetch,
 	body?: unknown,
 ): Promise<T> {
-	const res = await fetcher(url, {
+	const res = await gfetchRaw(fetcher, url, {
 		...(body === undefined ? {} : { body: JSON.stringify(body), method: "POST" }),
 		headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
 	});
@@ -170,10 +186,16 @@ export interface GoogleDiscovery {
 	checks: GoogleCheck[];
 }
 
-/** lists what the service account can see, so the user just picks from a list */
+/**
+ * lists what the service account can see, so the user just picks from a list.
+ * With `save`, a saved property/site that Google no longer lists is replaced by
+ * a reachable one; only the POST settings test passes it (GET skips the
+ * same-origin check, so it must stay read-only).
+ */
 export async function discoverGoogle(
 	env: AdminEnv,
 	fetcher: typeof fetch = fetch,
+	save = false,
 ): Promise<GoogleDiscovery> {
 	const raw = await getSecret(env, "googleServiceAccount");
 	if (!raw) throw new HttpError(412, "google_not_configured", "Chưa nhập Google service account");
@@ -194,6 +216,7 @@ export async function discoverGoogle(
 				displayName: string;
 				propertySummaries?: { property: string; displayName: string }[];
 			}[];
+			nextPageToken?: string;
 		}>(
 			token,
 			"https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200",
@@ -228,16 +251,19 @@ export async function discoverGoogle(
 	const gaIds = out.ga4.map((p) => p.property);
 	const sites = out.searchConsole.map((s) => s.siteUrl);
 	const ga4PropertyId =
-		ga.status === "fulfilled" && out.ga4.length && !gaIds.includes(google.ga4PropertyId)
+		ga.status === "fulfilled" &&
+		!ga.value.nextPageToken && // partial list: cannot tell the saved id is unreachable
+		out.ga4.length &&
+		!gaIds.includes(google.ga4PropertyId)
 			? (gaIds[0] ?? "")
 			: google.ga4PropertyId;
 	const gscSiteUrl =
 		gsc.status === "fulfilled" && sites.length && !sites.includes(google.gscSiteUrl)
 			? (pickGscSite(sites) ?? sites[0] ?? "")
 			: google.gscSiteUrl;
-	if (ga4PropertyId !== google.ga4PropertyId || gscSiteUrl !== google.gscSiteUrl) {
+	// report caches are keyed by property/site, so nothing else needs clearing
+	if (save && (ga4PropertyId !== google.ga4PropertyId || gscSiteUrl !== google.gscSiteUrl)) {
 		await saveConfig(env, { google: { ga4PropertyId, gscSiteUrl } });
-		// cached reports belong to the old ids
 	}
 	out.selected = { ga4PropertyId, gscSiteUrl };
 
