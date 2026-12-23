@@ -1,5 +1,5 @@
 /**
- * Reader interaction APIs backed by Workers KV (binding: READER_KV).
+ * Reader interaction APIs backed by Workers KV (binding: BLOG_KV).
  *
  *   GET  /api/reactions?ids=a,b      -> { a: { fire: 3 }, b: {} }
  *   POST /api/reactions              { id, reaction, delta: 1 | -1 } -> counts for id
