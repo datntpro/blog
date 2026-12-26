@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 510" width="900" height="510" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">7 lớp bảo mật AI agent khi chạy trên máy thật</title>
+  <desc id="d">Bảy lớp chặn, mỗi lớp đi kèm sự cố thật đã sinh ra nó: Không điều khiển giao diện máy thật (Cmd-R lạc vào trình duyệt); VM sạch, test xong là xoá (Tạo app giả trên máy thật); Chốt chặn trong code (Script “chỉ cho VM” vẫn chạy ngoài VM); Quyền tối thiểu cho từng lệnh (Chạy pkill -f dù spec đã cấm); Tách danh tính và bí mật (Email commit ghép từ tên máy); Luật tài nguyên máy (5 worker nặng, vượt trần 4); Kiểm định độc lập (Báo “đã sửa” khi chưa thử app thật).</desc>
+  <rect width="900" height="510" rx="18" fill="#f8fafc"/>
+  <text x="84" y="42" font-size="14" font-weight="700" fill="#475569">LỚP CHẶN</text>
+  <text x="530" y="42" font-size="14" font-weight="700" fill="#475569">SỰ CỐ SINH RA NÓ</text>
+  <rect x="25" y="58" width="460" height="50" rx="12" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="54" y="90" font-size="20" font-weight="800" text-anchor="middle" fill="#6366f1">1</text>
+  <text x="84" y="89" font-size="18" font-weight="700" fill="#312e81">Không điều khiển giao diện máy thật</text>
+  <path d="M518 83H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="89" font-size="16" fill="#334155">Cmd-R lạc vào trình duyệt</text>
+  <rect x="25" y="119" width="460" height="50" rx="12" fill="#e0f2fe" stroke="#0ea5e9"/>
+  <text x="54" y="151" font-size="20" font-weight="800" text-anchor="middle" fill="#0ea5e9">2</text>
+  <text x="84" y="150" font-size="18" font-weight="700" fill="#0c4a6e">VM sạch, test xong là xoá</text>
+  <path d="M518 144H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="150" font-size="16" fill="#334155">Tạo app giả trên máy thật</text>
+  <rect x="25" y="180" width="460" height="50" rx="12" fill="#ccfbf1" stroke="#14b8a6"/>
+  <text x="54" y="212" font-size="20" font-weight="800" text-anchor="middle" fill="#14b8a6">3</text>
+  <text x="84" y="211" font-size="18" font-weight="700" fill="#134e4a">Chốt chặn trong code</text>
+  <path d="M518 205H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="211" font-size="16" fill="#334155">Script “chỉ cho VM” vẫn chạy ngoài VM</text>
+  <rect x="25" y="241" width="460" height="50" rx="12" fill="#dcfce7" stroke="#22c55e"/>
+  <text x="54" y="273" font-size="20" font-weight="800" text-anchor="middle" fill="#22c55e">4</text>
+  <text x="84" y="272" font-size="18" font-weight="700" fill="#14532d">Quyền tối thiểu cho từng lệnh</text>
+  <path d="M518 266H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="272" font-size="16" fill="#334155">Chạy pkill -f dù spec đã cấm</text>
+  <rect x="25" y="302" width="460" height="50" rx="12" fill="#fef9c3" stroke="#eab308"/>
+  <text x="54" y="334" font-size="20" font-weight="800" text-anchor="middle" fill="#eab308">5</text>
+  <text x="84" y="333" font-size="18" font-weight="700" fill="#713f12">Tách danh tính và bí mật</text>
+  <path d="M518 327H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="333" font-size="16" fill="#334155">Email commit ghép từ tên máy</text>
+  <rect x="25" y="363" width="460" height="50" rx="12" fill="#ffedd5" stroke="#f97316"/>
+  <text x="54" y="395" font-size="20" font-weight="800" text-anchor="middle" fill="#f97316">6</text>
+  <text x="84" y="394" font-size="18" font-weight="700" fill="#7c2d12">Luật tài nguyên máy</text>
+  <path d="M518 388H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="394" font-size="16" fill="#334155">5 worker nặng, vượt trần 4</text>
+  <rect x="25" y="424" width="460" height="50" rx="12" fill="#fee2e2" stroke="#ef4444"/>
+  <text x="54" y="456" font-size="20" font-weight="800" text-anchor="middle" fill="#ef4444">7</text>
+  <text x="84" y="455" font-size="18" font-weight="700" fill="#7f1d1d">Kiểm định độc lập</text>
+  <path d="M518 449H494m7 -6l-7 6l7 6" stroke="#64748b" stroke-width="2" fill="none"/>
+  <text x="530" y="455" font-size="16" fill="#334155">Báo “đã sửa” khi chưa thử app thật</text>
+</svg>
