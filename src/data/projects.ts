@@ -4,9 +4,12 @@
  */
 
 import type { ImageMetadata } from "astro";
-import adkAiTools from "@/assets/projects/ai-disk-keeper/ai-tools.webp";
-import adkPreview from "@/assets/projects/ai-disk-keeper/cleanup-preview.webp";
-import adkOverview from "@/assets/projects/ai-disk-keeper/overview.webp";
+import adkAiToolsDark from "@/assets/projects/ai-disk-keeper/ai-tools-dark.webp";
+import adkAiToolsLight from "@/assets/projects/ai-disk-keeper/ai-tools-light.webp";
+import adkPreviewDark from "@/assets/projects/ai-disk-keeper/cleanup-preview-dark.webp";
+import adkPreviewLight from "@/assets/projects/ai-disk-keeper/cleanup-preview-light.webp";
+import adkOverviewDark from "@/assets/projects/ai-disk-keeper/overview-dark.webp";
+import adkOverviewLight from "@/assets/projects/ai-disk-keeper/overview-light.webp";
 import vkAbout from "@/assets/projects/viskey/linux-about.webp";
 import vkGeneralDark from "@/assets/projects/viskey/linux-general-dark.webp";
 import vkGeneralLight from "@/assets/projects/viskey/linux-general-light.webp";
@@ -123,17 +126,20 @@ export const projects: Project[] = [
 			{
 				alt: "Màn hình Overview của AI Disk Keeper: dung lượng dọn được an toàn và phần cần xem lại",
 				caption: "Tổng quan",
-				src: adkOverview,
+				light: adkOverviewLight,
+				src: adkOverviewDark,
 			},
 			{
 				alt: "Màn hình AI Tools: dung lượng theo từng công cụ và dự án, kèm danh sách mục đã quét",
 				caption: "Dữ liệu AI tools",
-				src: adkAiTools,
+				light: adkAiToolsLight,
+				src: adkAiToolsDark,
 			},
 			{
 				alt: "Hộp thoại xem trước (dry-run) trước khi chuyển các mục vào Thùng rác",
 				caption: "Xem trước khi dọn",
-				src: adkPreview,
+				light: adkPreviewLight,
+				src: adkPreviewDark,
 			},
 		],
 		status: "Đã phát hành",
