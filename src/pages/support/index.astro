@@ -6,7 +6,7 @@ import { support } from "@/data/support";
 import PageLayout from "@/layouts/Base.astro";
 
 const meta = {
-	description: "Mời mình một ly cà phê qua VietQR (Techcombank) hoặc MoMo.",
+	description: "Mời mình một ly cà phê qua VietQR (Techcombank) hoặc Buy Me a Coffee.",
 	title: "Buy me a coffee",
 };
 ---
@@ -43,7 +43,7 @@ const meta = {
 				<span class="text-muted">· cảm ơn bạn đã ghé</span>
 			</div>
 			<div class="mt-3"><span class="text-accent-strong">guest@blog</span>:~$ cat coffee/how-to-pay</div>
-			<div class="text-muted"># chọn một cách, quét mã hoặc sao chép số. lời nhắn: {support.memo}</div>
+			<div class="text-muted"># chọn một cách: quét mã VietQR hoặc mở Buy Me a Coffee. lời nhắn: {support.memo}</div>
 
 			<div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
 				<section aria-label="vietqr" class="payload">
@@ -70,15 +70,18 @@ const meta = {
 					</div>
 				</section>
 
-				<section aria-label="momo" class="payload">
-					<p class="payload-tab">./momo</p>
+				<section aria-label="buy me a coffee" class="payload">
+					<p class="payload-tab">./buymeacoffee</p>
 					<div class="w-full min-w-0">
-						<p class="text-muted"># chuyển qua app MoMo bằng số điện thoại</p>
-						<dl class="mt-1">
-							<CopyRow copy copyValue={support.momo.phone} label="phone" value={support.momo.phoneDisplay} />
-							<CopyRow label="holder" value={support.holder} />
-							<CopyRow label="memo" value={support.memo} />
-						</dl>
+						<p class="text-muted"># ủng hộ qua Buy Me a Coffee</p>
+						<a
+							class="chip mt-2 min-h-10 max-w-full !text-[13px] break-all"
+							href={support.buymeacoffee.url}
+							rel="noopener"
+							target="_blank"
+						>
+							{support.buymeacoffee.display} <span aria-hidden="true">↗</span>
+						</a>
 					</div>
 				</section>
 			</div>
