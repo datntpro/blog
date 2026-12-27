@@ -1,8 +1,29 @@
 ---
+import { Icon } from "astro-icon/components";
 import { contactEmail, socialLinks } from "@/data/profile";
-import { menuLinks, siteConfig } from "@/site.config";
+import { siteConfig } from "@/site.config";
 
 const year = new Date().getFullYear();
+
+interface FooterLink {
+	href: string;
+	/** Read by screen readers and shown as the tooltip */
+	name: string;
+	/** Iconify name; omitted for Nhà Sành Điệu, which uses its own logo below */
+	icon?: string | undefined;
+	rel?: string;
+	target?: string;
+}
+
+const external = { rel: "noreferrer", target: "_blank" };
+
+const links: FooterLink[] = [
+	{ href: socialLinks.github.url, icon: "tabler:brand-github", name: "github", ...external },
+	{ href: socialLinks.youtube.url, icon: "tabler:brand-youtube", name: "youtube", ...external },
+	{ href: socialLinks.linkedin.url, icon: "tabler:brand-linkedin", name: "linkedin", ...external },
+	{ href: "https://nhasanhdieu.com/", name: "Nhà Sành Điệu", rel: "noopener", target: "_blank" },
+	{ href: `mailto:${contactEmail}`, icon: "tabler:mail", name: "email" },
+];
 ---
 
 <footer class="border-line text-muted mt-24 border-t font-mono text-xs">
@@ -10,20 +31,43 @@ const year = new Date().getFullYear();
 		class="mx-auto flex max-w-6xl flex-col items-center gap-3 px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] text-center md:flex-row md:justify-between md:px-8"
 	>
 		<p>&copy; {siteConfig.author} {year} · {siteConfig.description.toLowerCase()}</p>
-		<nav aria-label="Footer" class="flex flex-wrap justify-center gap-x-4 gap-y-1">
+		<nav aria-label="Footer" class="flex justify-center gap-1">
 			{
-				menuLinks.map((link) => (
-					<a class="hover:text-accent-2" href={link.path}>
-						{link.title.toLowerCase()}
+				links.map(({ href, name, icon, rel, target }) => (
+					<a
+						class="hover:text-accent-2 focus-visible:outline-accent flex size-10 items-center justify-center rounded-md focus-visible:outline-2"
+						href={href}
+						rel={rel}
+						target={target}
+						title={name}
+					>
+						{icon ? (
+							<Icon aria-hidden="true" class="size-5" is:inline name={icon} />
+						) : (
+							// logo from the nhasanhdieu.com footer; same 24px grid and 2px stroke as tabler
+							<svg
+								aria-hidden="true"
+								class="size-5"
+								fill="none"
+								focusable="false"
+								stroke="currentColor"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								viewBox="0 0 24 24"
+							>
+								<path d="M2.6 10.9 12 3l9.4 7.9" />
+								<path d="M4.9 9.2V19.5a1.5 1.5 0 0 0 1.5 1.5h11.2a1.5 1.5 0 0 0 1.5-1.5V9.2" />
+								<path d="M6.8 13.9h10.4" />
+								<path d="M7.9 13.9v1.9a3 3 0 0 0 3 3h2.2a3 3 0 0 0 3-3v-1.9" />
+								<path d="M7.9 15.4H6.8M16.1 15.4h1.1" />
+								<path d="M10.5 7.5c-.7.6-.7 1.1 0 1.7s.7 1.1 0 1.7M13.5 7.5c-.7.6-.7 1.1 0 1.7s.7 1.1 0 1.7" />
+							</svg>
+						)}
+						<span class="sr-only">{name}</span>
 					</a>
 				))
 			}
-			<a class="hover:text-accent-2" href="/rss.xml">rss</a>
-			<a class="hover:text-accent-2" href={socialLinks.github.url} rel="noreferrer" target="_blank">github</a>
-			<a class="hover:text-accent-2" href={socialLinks.youtube.url} rel="noreferrer" target="_blank">youtube</a>
-			<a class="hover:text-accent-2" href={socialLinks.linkedin.url} rel="noreferrer" target="_blank">linkedin</a>
-			<a class="hover:text-accent-2" href="https://nhasanhdieu.com/" rel="noopener" target="_blank">Nhà Sành Điệu</a>
-			<a class="hover:text-accent-2" href={`mailto:${contactEmail}`}>email</a>
 		</nav>
 	</div>
 </footer>
