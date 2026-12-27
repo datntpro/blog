@@ -1,4 +1,5 @@
 ---
+import bmcQr from "@/assets/support/buymeacoffee-qr.png";
 import vietqrCard from "@/assets/support/vietqr-techcombank.png";
 import CopyRow from "@/components/support/CopyRow.astro";
 import QrSlot from "@/components/support/QrSlot.astro";
@@ -72,16 +73,19 @@ const meta = {
 
 				<section aria-label="buy me a coffee" class="payload">
 					<p class="payload-tab">./buymeacoffee</p>
-					<div class="w-full min-w-0">
-						<p class="text-muted"># ủng hộ qua Buy Me a Coffee</p>
-						<a
-							class="chip mt-2 min-h-10 max-w-full !text-[13px] break-all"
-							href={support.buymeacoffee.url}
-							rel="noopener"
-							target="_blank"
-						>
-							{support.buymeacoffee.display} <span aria-hidden="true">↗</span>
-						</a>
+					<div class="flex flex-col items-center gap-5 sm:flex-row sm:flex-wrap sm:items-start">
+						<QrSlot alt="Mã QR Buy Me a Coffee của datntblog" src={bmcQr} />
+						<div class="min-w-0">
+							<p class="text-muted"># quét mã hoặc bấm link</p>
+							<a
+								class="chip mt-2 min-h-10 max-w-full !text-[13px] break-all"
+								href={support.buymeacoffee.url}
+								rel="noopener"
+								target="_blank"
+							>
+								{support.buymeacoffee.display} <span aria-hidden="true">↗</span>
+							</a>
+						</div>
 					</div>
 				</section>
 			</div>
