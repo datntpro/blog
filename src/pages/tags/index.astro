@@ -1,34 +1,677 @@
 ---
+import { Image } from "astro:assets";
+import { getCollection, render } from "astro:content";
+import FormattedDate from "@/components/FormattedDate.astro";
 import { getAllPosts, getUniqueTagsWithCount } from "@/data/post";
+import { readingPaths } from "@/data/reading-paths";
 import PageLayout from "@/layouts/Base.astro";
 
-const allPosts = await getAllPosts();
-const allTags = getUniqueTagsWithCount(allPosts);
+const posts = await getAllPosts();
+const tags = getUniqueTagsWithCount(posts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+// đọc cả bài nháp để báo đúng lỗi "còn là nháp" thay vì "không tồn tại"
+const everyPost = new Map((await getCollection("post")).map((p) => [p.id, p]));
+
+const paths = await Promise.all(
+	readingPaths.map(async ({ question, stops }) => {
+		const resolved = await Promise.all(
+			stops.map(async ({ slug, why }) => {
+				const post = everyPost.get(slug);
+				if (!post || post.data.draft) {
+					throw new Error(
+						`src/data/reading-paths.ts: tuyến "${question}" trỏ tới "${slug}" ${post ? "đang là bài nháp (draft: true)" : "không có trong content/posts/"}.`,
+					);
+				}
+				const { remarkPluginFrontmatter } = await render(post);
+				const minutes = Number.parseInt(remarkPluginFrontmatter.readingTime, 10);
+				return { minutes, post, why };
+			}),
+		);
+		if (!resolved.length) {
+			throw new Error(`src/data/reading-paths.ts: tuyến "${question}" chưa có bài nào.`);
+		}
+		const pathTagNames = new Set(resolved.flatMap((s) => s.post.data.tags));
+		return {
+			minutes: resolved.reduce((sum, s) => sum + s.minutes, 0),
+			question,
+			stops: resolved,
+			tags: tags.filter(([t]) => pathTagNames.has(t)).slice(0, 7),
+		};
+	}),
+);
+
+const inPaths = new Set(readingPaths.flatMap((p) => p.stops.map((s) => s.slug)));
+const orphans = posts.filter((p) => !p.data.draft && !inPaths.has(p.id));
+if (orphans.length) {
+	console.warn(
+		`[reading-paths] bài chưa nằm trong tuyến nào: ${orphans.map((p) => p.id).join(", ")}`,
+	);
+}
 
 const meta = {
-	description: "A list of all the topics I've written about in my posts",
-	title: "All Tags",
+	description: "Chọn điều bạn đang cần rồi đọc theo tuyến bài nối nhau, hoặc tra theo tên chủ đề.",
+	title: "Nên đọc gì tiếp?",
 };
 ---
 
-<PageLayout meta={meta}>
-	<h1 class="title mb-6">Tags</h1>
-	<ul class="space-y-4">
+<PageLayout meta={meta} width="wide">
+	<header class="tb-hero">
+		<div>
+			<p class="eyebrow">// tags</p>
+			<h1>Nên đọc gì <span>tiếp?</span></h1>
+		</div>
+		<p>
+			Chọn câu giống bạn nhất. Mỗi tuyến là vài bài nối nhau, kèm lý do nên đọc.
+			{` Hiện có ${posts.length} bài, ${tags.length} chủ đề, ${paths.length} tuyến.`}
+		</p>
+	</header>
+
+	<fieldset class="tb-map" style={`--paths:${paths.length}`}>
+		<legend>Mình đang muốn…</legend>
 		{
-			allTags.map(([tag, val]) => (
-				<li class="flex items-center gap-x-2">
-					<a
-						class="cactus-link inline-block"
-						href={`/tags/${tag}/`}
-						title={`View posts with the tag: ${tag}`}
+			paths.map((path, i) => (
+				<>
+					<input class="tb-r" type="radio" name="tuyen" id={`tuyen-${i + 1}`} checked={i === 0} />
+					<label class={`tb-q c${(i % 4) + 1}`} for={`tuyen-${i + 1}`}>
+						<span class="tb-no" aria-hidden="true">
+							{i + 1}
+						</span>
+						<span class="tb-qt">
+							<b>{path.question}</b>
+							<small>
+								{path.stops.length} bài · {path.minutes} phút đọc
+							</small>
+						</span>
+					</label>
+					<section
+						class={`tb-panel card c${(i % 4) + 1}`}
+						aria-label={`Tuyến ${i + 1}: ${path.question}`}
 					>
-						&#35;{tag}
-					</a>
-					<span class="inline-block">
-						- {val} Post{val > 1 && "s"}
-					</span>
-				</li>
+						<ol class="tb-line" role="list">
+							{path.stops.map(({ minutes, post, why }, k) => (
+								<li
+									class:list={["tb-stop", { "is-now": k === 0 }]}
+									data-post={post.id}
+									style={`--i:${k}`}
+								>
+									<p class="tb-lb">{k === 0 ? "bắt đầu ở đây" : "rồi đọc"}</p>
+									<article>
+										<div class="tb-cv">
+											{post.data.coverImage ? (
+												<Image alt="" src={post.data.coverImage.src} width={900} />
+											) : (
+												<span aria-hidden="true">#{post.data.tags[0] ?? "post"}</span>
+											)}
+										</div>
+										<div class="tb-tx">
+											<h3>
+												<a href={`/posts/${post.id}/`}>{post.data.title}</a>
+											</h3>
+											<p class="tb-why">{why}</p>
+											<p class="tb-meta">
+												<span class="tb-mt">
+													<span>
+														<FormattedDate date={post.data.publishDate} /> ·
+													</span>{" "}
+													<span>{minutes} phút đọc</span>
+												</span>
+												<span class="tb-go" aria-hidden="true">
+													Đọc bài này →
+												</span>
+											</p>
+										</div>
+									</article>
+								</li>
+							))}
+							<li class="tb-end" style={`--i:${path.stops.length}`}>
+								<p class="tb-lb">đi tiếp theo chủ đề</p>
+								<ul class="tb-tags" role="list">
+									{path.tags.map(([tag, count]) => (
+										<li>
+											<a class="chip" href={`/tags/${tag}/`}>
+												#{tag} <small>{count} bài</small>
+											</a>
+										</li>
+									))}
+								</ul>
+							</li>
+						</ol>
+					</section>
+				</>
 			))
 		}
-	</ul>
+	</fieldset>
+
+	<section class="tb-idx" aria-labelledby="tb-idx-title">
+		<h2 id="tb-idx-title">Tra theo tên chủ đề</h2>
+		<ul role="list">
+			{
+				tags.map(([tag, count]) => (
+					<li>
+						<a href={`/tags/${tag}/`}>
+							<span class="tb-t">#{tag}</span>
+							<span class="tb-ld" aria-hidden="true" />
+							<span class="tb-c">{count} bài</span>
+						</a>
+					</li>
+				))
+			}
+		</ul>
+	</section>
 </PageLayout>
+
+<script>
+	// Không có JS thì trang vẫn chạy: đổi tuyến bằng radio + CSS, link là link thường.
+	import { getProgress } from "@/utils/reader";
+
+	const radios = [...document.querySelectorAll<HTMLInputElement>(".tb-r")];
+
+	/** chuyển "bắt đầu ở đây" sang bài chưa đọc đầu tiên; trả về tuyến đầu còn bài chưa đọc */
+	function applyProgress() {
+		const progress = getProgress();
+		const done = (el: HTMLElement) => (progress?.[el.dataset.post!] ?? 0) >= 90;
+		let firstUnread = -1;
+
+		document.querySelectorAll(".tb-panel").forEach((panel, i) => {
+			const stops = [...panel.querySelectorAll<HTMLElement>(".tb-stop")];
+			const next = stops.findIndex((s) => !done(s));
+			if (next >= 0 && firstUnread < 0) firstUnread = i;
+			stops.forEach((stop, k) => {
+				stop.classList.toggle("is-read", done(stop));
+				stop.classList.toggle("is-now", k === Math.max(next, 0));
+				let label = k === 0 ? "bắt đầu ở đây" : "rồi đọc";
+				if (next > 0 && k === next) label = "đọc tiếp bài này";
+				else if (next > 0 && k < next) label = `bài ${k + 1}`;
+				else if (next > 0) label = "rồi đọc";
+				stop.querySelector(".tb-lb")!.textContent = label;
+			});
+		});
+
+		return firstUnread;
+	}
+
+	const firstUnread = applyProgress();
+	const fromHash = radios.find((r) => `#${r.id}` === location.hash);
+	const initial = fromHash ?? radios[firstUnread];
+	if (initial) initial.checked = true;
+
+	// quay lại bằng nút Back (bfcache) sau khi đọc bài thì cập nhật lại
+	window.addEventListener("pageshow", (e) => {
+		if (e.persisted) applyProgress();
+	});
+
+	for (const radio of radios) {
+		radio.addEventListener("change", () => {
+			// trên điện thoại, tuyến phía trên đóng lại làm câu vừa chọn trôi khỏi màn hình
+			const top = radio.nextElementSibling!.getBoundingClientRect().top;
+			if (top < 72 || top > window.innerHeight - 160) {
+				window.scrollTo({ behavior: "instant", top: window.scrollY + top - 80 });
+			}
+			history.replaceState(history.state, "", `#${radio.id}`);
+		});
+	}
+</script>
+
+<style>
+	/* màu riêng của 4 tuyến, chỉ dùng ở trang này */
+	.c1 {
+		--c: oklch(50% 0.11 170);
+		--cs: oklch(95% 0.035 170);
+	}
+	.c2 {
+		--c: oklch(50% 0.17 262);
+		--cs: oklch(95% 0.025 262);
+	}
+	.c3 {
+		--c: oklch(53% 0.13 55);
+		--cs: oklch(95.5% 0.035 70);
+	}
+	.c4 {
+		--c: oklch(50% 0.17 330);
+		--cs: oklch(95.5% 0.025 330);
+	}
+	:global([data-theme="dark"]) .c1 {
+		--c: oklch(80% 0.14 170);
+		--cs: oklch(27% 0.045 170);
+	}
+	:global([data-theme="dark"]) .c2 {
+		--c: oklch(77% 0.11 262);
+		--cs: oklch(27% 0.05 262);
+	}
+	:global([data-theme="dark"]) .c3 {
+		--c: oklch(81% 0.12 70);
+		--cs: oklch(27% 0.04 65);
+	}
+	:global([data-theme="dark"]) .c4 {
+		--c: oklch(79% 0.12 330);
+		--cs: oklch(27% 0.05 330);
+	}
+
+	.tb-hero {
+		display: grid;
+		gap: 1rem;
+		margin-bottom: 2rem;
+	}
+	.tb-hero h1 {
+		margin-top: 0.75rem;
+		color: var(--color-accent-2);
+		font-size: clamp(2.2rem, 10vw, 4rem);
+		line-height: 1.08;
+		font-weight: 800;
+		letter-spacing: -0.04em;
+	}
+	.tb-hero h1 span {
+		color: var(--color-accent-strong);
+		font-family: var(--font-mono);
+		font-weight: 700;
+	}
+	.tb-hero > p {
+		max-width: 46ch;
+		color: var(--color-muted);
+		font-size: 1.0625rem;
+		text-wrap: pretty;
+	}
+
+	.tb-map {
+		display: grid;
+		gap: 0.5rem;
+		min-width: 0;
+		border: 0;
+		padding: 0;
+		margin: 0;
+	}
+	.tb-map legend {
+		padding: 0;
+		margin-bottom: 0.75rem;
+		color: var(--color-accent-2);
+		font: 600 1.0625rem var(--font-sans);
+	}
+	.tb-r {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+	.tb-q {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 0.9rem;
+		padding: 0.8rem 0.9rem;
+		border: 1px solid var(--color-line);
+		border-radius: 16px;
+		cursor: pointer;
+		color: var(--color-accent-2);
+		transition:
+			background-color 0.15s,
+			border-color 0.15s;
+	}
+	.tb-q:hover {
+		border-color: var(--c);
+	}
+	.tb-q:hover .tb-no {
+		scale: 1.08;
+	}
+	.tb-no {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 38px;
+		height: 38px;
+		border-radius: 50%;
+		background: var(--c);
+		color: var(--color-surface);
+		font: 700 1rem var(--font-mono);
+		transition: scale 0.3s var(--ease-out);
+	}
+	.tb-qt b {
+		display: block;
+		font-size: 1.0625rem;
+		font-weight: 600;
+		line-height: 1.35;
+		letter-spacing: -0.01em;
+		text-wrap: balance;
+	}
+	.tb-qt small {
+		color: var(--color-muted);
+		font: 12px var(--font-mono);
+	}
+	.tb-r:checked + .tb-q {
+		background: var(--cs);
+		border-color: var(--c);
+	}
+	.tb-r:checked + .tb-q small {
+		color: var(--color-accent-2);
+	}
+	.tb-r:focus-visible + .tb-q {
+		outline: 2px solid var(--c);
+		outline-offset: 3px;
+	}
+
+	.tb-panel {
+		display: none;
+		min-width: 0;
+		padding: 1.25rem 1rem 1.25rem 0.9rem;
+		margin-bottom: 0.75rem;
+	}
+	.tb-r:checked + .tb-q + .tb-panel {
+		display: block;
+	}
+	.tb-line {
+		position: relative;
+	}
+	.tb-stop,
+	.tb-end {
+		position: relative;
+		padding: 0 0 1.75rem 2.1rem;
+		animation: tb-in 0.4s var(--ease-out) calc(var(--i) * 90ms + 60ms) backwards;
+	}
+	.tb-end {
+		padding-bottom: 0;
+	}
+	.tb-stop::before {
+		content: "";
+		position: absolute;
+		left: 8px;
+		top: 12px;
+		bottom: -12px;
+		width: 4px;
+		background: var(--c);
+		transform-origin: top;
+		animation: tb-draw 0.35s var(--ease-out) calc(var(--i) * 120ms) backwards;
+	}
+	.tb-stop::after,
+	.tb-end::after {
+		content: "";
+		position: absolute;
+		left: 1px;
+		top: 3px;
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+		border: 4px solid var(--c);
+		background: var(--color-surface);
+	}
+	.tb-stop.is-now::after {
+		background: var(--c);
+		box-shadow: 0 0 0 5px var(--cs);
+	}
+	.tb-end::after {
+		border-radius: 5px;
+	}
+	@keyframes tb-in {
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+	}
+	@keyframes tb-draw {
+		from {
+			transform: scaleY(0);
+		}
+	}
+	@keyframes tb-drawx {
+		from {
+			transform: scaleX(0);
+		}
+	}
+	.tb-lb {
+		margin-bottom: 0.6rem;
+		color: var(--c);
+		font: 600 13px/24px var(--font-mono);
+	}
+	.tb-stop article {
+		position: relative;
+		display: grid;
+		grid-template-columns: 104px 1fr;
+		gap: 1rem;
+		align-items: start;
+	}
+	.tb-cv {
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+		border-radius: 10px;
+		border: 1px solid var(--color-line);
+		aspect-ratio: 1.9;
+		color: var(--color-muted);
+		font: 12px var(--font-mono);
+	}
+	.tb-cv img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		transition: scale 0.5s var(--ease-out);
+	}
+	article:hover .tb-cv img {
+		scale: 1.03;
+	}
+	.tb-tx {
+		min-width: 0;
+	}
+	.tb-tx h3 {
+		color: var(--color-accent-2);
+		font-size: 1.0625rem;
+		font-weight: 650;
+		line-height: 1.35;
+		letter-spacing: -0.015em;
+		text-wrap: pretty;
+	}
+	/* cả thẻ bài bấm được */
+	.tb-tx h3 a::after {
+		content: "";
+		position: absolute;
+		inset: -6px;
+		border-radius: 14px;
+	}
+	.tb-tx h3 a:focus-visible {
+		outline: 0;
+	}
+	.tb-tx h3 a:focus-visible::after {
+		outline: 2px solid var(--c);
+	}
+	article:hover h3 {
+		color: var(--c);
+	}
+	.tb-why {
+		margin-top: 0.3rem;
+		font-size: 0.9375rem;
+		text-wrap: pretty;
+	}
+	.tb-meta {
+		margin-top: 0.4rem;
+		color: var(--color-muted);
+		font: 12px var(--font-mono);
+	}
+	.tb-mt > span {
+		white-space: nowrap;
+	}
+	.tb-go {
+		display: none;
+	}
+	.is-now article {
+		grid-template-columns: 1fr;
+	}
+	.is-now h3 {
+		font-size: clamp(1.25rem, 5vw, 1.5rem);
+		font-weight: 700;
+	}
+	.is-now .tb-why {
+		font-size: 1rem;
+	}
+	.is-now .tb-meta {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.8rem;
+		margin-top: 0.8rem;
+	}
+	.is-now .tb-go {
+		display: inline-flex;
+		align-items: center;
+		height: 40px;
+		padding: 0 1rem;
+		border-radius: 12px;
+		background: var(--c);
+		color: var(--color-surface);
+		font: 600 14px var(--font-sans);
+	}
+	.is-read .tb-cv {
+		opacity: 0.55;
+	}
+	.is-read .tb-lb::after {
+		content: " · ✓ đã đọc";
+		color: var(--color-muted);
+	}
+	.tb-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.45rem;
+	}
+	.tb-tags .chip {
+		min-height: 34px;
+	}
+	.tb-tags .chip:hover {
+		border-color: var(--c);
+	}
+	.tb-tags small {
+		font-size: 11px;
+	}
+
+	.tb-idx {
+		margin-top: 4.5rem;
+	}
+	.tb-idx h2 {
+		margin-bottom: 1rem;
+		color: var(--color-accent-2);
+		font-size: clamp(1.5rem, 6vw, 1.9rem);
+		font-weight: 700;
+		letter-spacing: -0.025em;
+	}
+	.tb-idx a {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		min-height: 44px;
+		font: 13.5px var(--font-mono);
+		color: var(--color-accent-2);
+	}
+	.tb-ld {
+		flex: 1;
+		min-width: 1rem;
+		border-bottom: 2px dotted var(--color-line);
+		transition: border-color 0.15s;
+	}
+	.tb-c {
+		min-width: 5ch;
+		text-align: end;
+		color: var(--color-muted);
+	}
+	.tb-idx a:hover .tb-t {
+		color: var(--color-accent-strong);
+	}
+	.tb-idx a:hover .tb-ld {
+		border-color: var(--color-accent);
+	}
+	.tb-idx a:focus-visible,
+	.chip:focus-visible {
+		outline: 2px solid var(--color-accent-strong);
+		outline-offset: 2px;
+		border-radius: 6px;
+	}
+	.chip:focus-visible {
+		border-radius: 99px;
+	}
+
+	@media (min-width: 640px) {
+		.tb-stop article {
+			grid-template-columns: 150px 1fr;
+		}
+		.is-now article {
+			grid-template-columns: 1fr;
+		}
+		.tb-idx ul {
+			columns: 2;
+			column-gap: 3rem;
+		}
+		.tb-idx li {
+			break-inside: avoid;
+		}
+	}
+
+	@media (min-width: 900px) {
+		.tb-hero {
+			grid-template-columns: 1fr auto;
+			align-items: end;
+			gap: 2rem;
+		}
+		.tb-hero > p {
+			max-width: 40ch;
+		}
+		.tb-map {
+			grid-template-columns: repeat(var(--paths), minmax(0, 1fr));
+			gap: 1rem 0.75rem;
+		}
+		.tb-q {
+			grid-row: 1;
+			align-items: flex-start;
+			padding: 1.1rem 1rem;
+		}
+		.tb-panel {
+			grid-column: 1 / -1;
+			grid-row: 2;
+			padding: 1.6rem 1.6rem 1.75rem;
+			margin: 0;
+		}
+		.tb-line {
+			display: flex;
+			gap: 1.5rem;
+		}
+		.tb-stop,
+		.tb-end {
+			flex: 1 1 0;
+			min-width: 0;
+			padding: 2.1rem 0 0;
+		}
+		.tb-stop.is-now {
+			flex-grow: 1.55;
+		}
+		.tb-end {
+			flex-grow: 0.85;
+		}
+		/* tuyến chỉ có 2 bài */
+		.tb-line:not(:has(.tb-stop:nth-child(3))) .tb-end,
+		.tb-line:not(:has(.tb-stop:nth-child(3))) .tb-stop:not(.is-now) {
+			flex-grow: 1.3;
+		}
+		.tb-stop::before {
+			left: 12px;
+			right: -1.6rem;
+			top: 10px;
+			bottom: auto;
+			width: auto;
+			height: 4px;
+			transform-origin: left;
+			animation-name: tb-drawx;
+		}
+		.tb-lb {
+			margin: 0 0 0.7rem;
+		}
+		.tb-stop article,
+		.is-now article {
+			grid-template-columns: 1fr;
+			gap: 0.9rem;
+		}
+		.tb-stop:not(.is-now) h3 {
+			font-size: 1rem;
+		}
+		.tb-stop:not(.is-now) .tb-why {
+			font-size: 0.875rem;
+		}
+	}
+
+	@media (min-width: 1024px) {
+		.tb-idx ul {
+			columns: 3;
+		}
+	}
+</style>
