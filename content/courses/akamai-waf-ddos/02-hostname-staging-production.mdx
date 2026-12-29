@@ -44,7 +44,7 @@ Vì sao cần tên thứ ba? Trước đây `www.example.com` trỏ thẳng tớ
 
 ### Xem một chuỗi CNAME thật
 
-Chính trang của Akamai cũng đi theo đường này. Lệnh `dig` hỏi DNS, giống việc trình duyệt làm trước khi mở trang. Lệnh này không gửi gì tới website.
+Chính trang của Akamai cũng đi theo đường này. Lệnh `dig` hỏi DNS, giống việc trình duyệt làm trước khi mở trang. Lệnh này không gửi gì tới website. Nếu máy không có `dig`, bạn chỉ cần đọc kết quả bên dưới. Lab không dùng tới nó.
 
 ```bash wrap
 dig +noall +answer www.akamai.com
@@ -109,7 +109,7 @@ Bạn sẽ dựng ba nginx nhỏ: một máy chủ gốc, một edge đóng vai 
 
 Đây **không phải** phần mềm của Akamai. Lab chỉ mô phỏng thứ tự công việc và cách các tên miền đi qua hai chặng.
 
-Lab dùng một image khoảng 9 MB, đã có ở bài 1. Máy cần có thêm `openssl`. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 30/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+Lab dùng một image khoảng 9 MB, cùng image với bài 1. Nếu bạn đã xoá nó, lệnh `docker run` sẽ tự tải lại. Máy cần có thêm `openssl`. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 30/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
 
 ### Tạo chứng chỉ
 
@@ -444,7 +444,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 Bốn chỗ lab đơn giản hơn thật:
 
 - **Production cập nhật theo đợt.** Akamai đưa cấu hình tới các máy đang có khách trước, theo dõi lỗi, rồi mới tới phần còn lại. Trong lúc đó, hai khách có thể gặp hai phiên bản.
-- **Fast Fallback có hạn.** Bạn có 60 phút sau khi kích hoạt xong. Quá hạn thì chọn phiên bản cũ và kích hoạt như thường. Một số trường hợp không dùng được, ví dụ khi đổi hơn 10 hostname một lần.
+- **Fast Fallback có hạn.** Bạn có 60 phút sau khi kích hoạt xong. Quá hạn thì chọn phiên bản cũ và kích hoạt như thường. Một số trường hợp không dùng được, ví dụ khi đổi hơn 10 hostname một lần. Lần kích hoạt đầu tiên cũng không có gì để quay về; lúc đó đường lui là DNS.
 - **IP của Staging thay đổi.** Hãy tra lại bằng `dig` trước mỗi đợt thử, đừng dùng IP ghi từ tuần trước.
 - **Staging dùng để thử chức năng, không để đo tốc độ.** Nó chỉ là một phần nhỏ số máy chủ.
 
@@ -456,18 +456,18 @@ Bốn chỗ lab đơn giản hơn thật:
 
 Chỉ làm với tên miền bạn quản lý, và nên bắt đầu bằng một hostname ít quan trọng.
 
-1. Tạo bản ghi DNS cho máy chủ gốc, ví dụ `origin-www.example.com`.
+1. Tạo bản ghi DNS cho máy chủ gốc. Akamai khuyên dùng một chuỗi ngẫu nhiên ở đầu, ví dụ `k7x2m9-www.example.com`, để khó đoán. Tên `origin-www` trong bài chỉ để dễ đọc. Tên khó đoán không thay cho việc khoá đường vào ở bài 8.
 2. Trong [Control Center](https://control.akamai.com/), vào **Content delivery > CDN > Properties** và mở property của bạn.
-3. Kiểm tra ba chỗ: property hostname, edge hostname đi kèm, và mục Origin Server với Forward Host Header.
+3. Kiểm tra bốn chỗ: property hostname, edge hostname đi kèm, chứng chỉ ở edge có tên `www.example.com`, và mục Origin Server với Forward Host Header.
 4. Nếu tài khoản bắt buộc, hãy chứng minh bạn sở hữu tên miền. Akamai đang mở rộng yêu cầu này dần.
 5. Mở thẻ **Activate**, kích hoạt phiên bản trên Staging.
 6. Lấy edge hostname, thêm `-staging` trước `.net`, rồi dùng `dig` để lấy IP.
 7. Trỏ máy mình vào IP đó bằng file hosts, hoặc dùng `curl --resolve`. Phản hồi phải có header `X-Akamai-Staging`. Giá trị là `ESSL` với Enhanced TLS, `EdgeSuite` với Standard TLS.
 8. Thử các việc khách hay làm: đăng nhập, giỏ hàng, tải file. Xong thì xoá dòng vừa thêm trong file hosts.
-9. Kích hoạt cùng phiên bản đó trên Production.
+9. Kích hoạt cùng phiên bản đó trên Production. Nếu dùng chứng chỉ riêng, kiểm tra nó cũng đã có trên Production.
 10. Cuối cùng mới đổi DNS: thay bản ghi của `www.example.com` bằng CNAME trỏ tới edge hostname.
 
-Nếu dùng chứng chỉ riêng, hãy tự kiểm tra chứng chỉ đã có trên Staging chưa. Hai trang tài liệu của Akamai đang nói khác nhau về việc nó có được tự đưa lên Staging hay không.
+Nếu dùng chứng chỉ riêng, hãy tự kiểm tra chứng chỉ đã có trên Staging chưa. Trang về thử property nói chứng chỉ mặc định chỉ lên Production, phải tự đưa lên Staging. Trang của CPS, hệ thống quản lý chứng chỉ, lại nói mặc định lên cả hai.
 
 Muốn rút lui sau bước 10, hãy đổi DNS trước, rồi mới tắt property. Làm ngược lại thì khách vẫn tới edge mà edge không còn cấu hình để phục vụ.
 

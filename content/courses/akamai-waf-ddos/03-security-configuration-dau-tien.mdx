@@ -44,7 +44,7 @@ App & API Protector bản thường có một security configuration, và dùng 
 
 ### Request không khớp thì sao
 
-Tài liệu của Akamai nói rõ: request không khớp match target nào thì không được kiểm tra. Nó không bị chặn, và cũng không có cảnh báo.
+Tài liệu của Akamai nói rõ: request không khớp match target nào thì không được kiểm tra. Nó không bị chặn, và cũng không có cảnh báo. Với bản thường, nơi không có match target để tự chỉnh, hãy kiểm tra danh sách hostname của cấu hình.
 
 Đây là chỗ dễ hiểu lầm nhất. Một bảng báo cáo trống có thể nghĩa là không ai tấn công. Nó cũng có thể nghĩa là bạn quên khai một hostname. Lab bên dưới cho bạn thấy cả hai trường hợp giống nhau thế nào.
 
@@ -70,7 +70,7 @@ Bạn sẽ dùng lại WAF mã nguồn mở của bài 1, với bộ luật OWAS
 
 Đây **không phải** phần mềm hay bộ luật của Akamai. Lab mượn cùng cách chia mảnh để bạn thấy từng mảnh làm gì.
 
-Hai image tải về khoảng 48 MB, đã có nếu bạn giữ lại từ bài 1. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 30/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+Hai image tải về khoảng 48 MB, đã có nếu bạn giữ lại từ bài 1. Nếu đã xoá, `docker run` sẽ tự tải lại. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 30/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
 
 ### Dựng lab ở chế độ ghi nhận
 
@@ -163,7 +163,7 @@ docker logs lab-waf 2>&1 | grep '"ruleId":"949110"' | grep -oE '"uri":"/tim-kiem
 "uri":"/tim-kiem?q=1%27+OR+%271%27%3d%271"
 ```
 
-Hai trong sáu. Một là tấn công, một là khách thật. Nếu bật chặn ngay từ đầu, bạn chặn được một kẻ xấu và làm mất một khách, mà chỉ biết khi khách phàn nàn.
+Hai trong sáu. Một là tấn công, một là khách thật. Nếu bật chặn ngay từ đầu, bạn chặn được một kẻ xấu và làm mất một khách, và có thể chỉ biết khi khách phàn nàn.
 
 Chế độ ghi nhận đổi câu hỏi "có nên bật không" thành "hai dòng này là gì". Cách xử lý dòng của khách thật nằm ở bài 5.
 
@@ -210,14 +210,14 @@ Ghép các mảnh thành một file. Lệnh ngắn `kichhoat` chép file vào WA
 ```bash wrap
 cat mac-dinh.conf target-web.conf target-api.conf policy.conf > v1.conf
 kichhoat() {
-docker cp "$1" lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf >/dev/null 2>&1
+docker cp "$1" lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf >/dev/null 2>&1 || echo "không chép được $1"
 docker exec lab-waf nginx -s reload 2>&1 | grep emerg
 sleep 2
 }
 kichhoat v1.conf
 ```
 
-Lệnh này không in gì nếu cấu hình đúng. Thêm một lệnh ngắn để gửi request xấu tới một hostname và đường dẫn:
+Lệnh này không in gì nếu chép được file và cấu hình đúng cú pháp. Thêm một lệnh ngắn để gửi request xấu tới một hostname và đường dẫn:
 
 ```bash wrap
 goi() { curl -s -o /dev/null -w '%{http_code}\n' -H "Host: $1" "http://localhost:8080$2?file=../../etc/passwd"; }
@@ -274,7 +274,7 @@ goi www.shop.test /api/don-hang
 200
 ```
 
-API không còn chặn nữa. Không luật nào bị xoá, không policy nào bị sửa, và không có thông báo lỗi. Chỉ có hai dòng đổi chỗ.
+API không còn chặn nữa. Không luật nào bị xoá, không policy nào bị sửa, và không có thông báo lỗi. Chỉ có hai target đổi chỗ.
 
 Tài liệu của Akamai cũng khuyên xếp tiêu chí cụ thể hơn ở **cuối**. Nếu bạn quen với tường lửa kiểu "khớp dòng đầu tiên thì dừng", thói quen đó ngược lại với ở đây.
 
@@ -340,6 +340,8 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 **Cổng 8080 bị chiếm**: chạy `docker rm -f lab-waf`, dựng lại với `-p 127.0.0.1:8081:8080`, và đổi `8080` thành `8081` trong các lệnh `curl` và trong `goi`.
 
+**`kichhoat: command not found` hoặc `goi: command not found`**: bạn đã mở terminal mới. Vào lại thư mục `lab-bai-3` rồi tạo lại hai lệnh ngắn.
+
 </Practice>
 
 ## Từ lab sang Akamai
@@ -358,7 +360,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 Ba chỗ khác nhau:
 
 - **Alert và Deny chi tiết hơn.** Lab đổi chế độ cho cả WAF một lúc. Trên Akamai, bạn chọn cho từng attack group (nhóm luật cùng loại tấn công). Bài 4 đi sâu hơn.
-- **Phải bật ở hai nơi.** Theo tài liệu API, một lớp bảo vệ chỉ có tác dụng khi được bật ở cả match target lẫn security policy.
+- **Phải bật ở hai nơi, nếu bản của bạn có match target.** Theo tài liệu API, một lớp bảo vệ chỉ có tác dụng khi được bật ở cả match target lẫn security policy.
 - **Có chế độ đánh giá cho hostname mới.** Khi thêm hostname, bạn có thể cho nó chạy thử với cấu hình hiện có. Lúc đó, lớp nào đang để Deny cũng chỉ ghi cảnh báo.
 
 Tài liệu khuyên xếp target cụ thể ở cuối, nhưng không giải thích kỹ cơ chế khi một request khớp nhiều target. Lab chọn cách "sau ghi đè trước" để khớp với lời khuyên đó. Trên hệ thống thật, hãy thử trên Staging thay vì suy luận.
