@@ -1,6 +1,520 @@
 ---
 title: "Đưa website qua Akamai: hostname, Staging, Production"
+description: "Lần theo CNAME thật, dựng hai edge nhỏ trên máy mình, bắt lỗi ở Staging khi khách vẫn dùng bản cũ, rồi mới lên Production."
 order: 2
 lab: "Proxy đóng vai edge, thử Staging trước khi đổi DNS"
-draft: true
+draft: false
+publishDate: 2026-12-30
+checkedDate: 2026-12-30
+sources:
+  - { title: "Akamai: thuật ngữ về hostname, property, phiên bản", url: "https://techdocs.akamai.com/property-mgr/docs/key-concepts-terms" }
+  - { title: "Akamai: các loại edge hostname và tên miền Staging", url: "https://techdocs.akamai.com/edge-hostnames/docs/edge-hn-terminology" }
+  - { title: "Akamai: gắn tên miền vào property", url: "https://techdocs.akamai.com/property-mgr/docs/redirect-users-edge-servers" }
+  - { title: "Akamai: Origin Server, Forward Host Header, SNI và kiểm chứng chỉ", url: "https://techdocs.akamai.com/property-mgr/docs/origin-server" }
+  - { title: "Akamai: kích hoạt trên Staging", url: "https://techdocs.akamai.com/property-mgr/docs/activate-stage" }
+  - { title: "Akamai: thử property trên Staging", url: "https://techdocs.akamai.com/property-mgr/docs/test-https" }
+  - { title: "Akamai: kích hoạt trên Production", url: "https://techdocs.akamai.com/property-mgr/docs/activate-prod" }
+  - { title: "Akamai: quá trình kích hoạt và Fast Fallback", url: "https://techdocs.akamai.com/property-mgr/docs/how-activation-works" }
+  - { title: "Akamai: tắt một property", url: "https://techdocs.akamai.com/property-mgr/docs/deactivate-your-property" }
+  - { title: "Akamai: chứng minh quyền sở hữu tên miền", url: "https://techdocs.akamai.com/property-mgr/docs/prove-domain-ownership" }
+  - { title: "Akamai: đưa chứng chỉ lên Staging trước", url: "https://techdocs.akamai.com/cps/docs/deploy-stage-before-prod-testing" }
+  - { title: "curl: các tuỳ chọn --resolve và --connect-to", url: "https://curl.se/docs/manpage.html" }
+  - { title: "nginx: module proxy", url: "https://nginx.org/en/docs/http/ngx_http_proxy_module.html" }
+  - { title: "RFC 1034: TTL và quy tắc của CNAME", url: "https://www.rfc-editor.org/rfc/rfc1034" }
+  - { title: "RFC 6761: tên miền dành riêng, có .test", url: "https://www.rfc-editor.org/rfc/rfc6761" }
 ---
+
+Bài 1 đã cho thấy request đi qua edge trước khi tới máy chủ gốc. Bài này trả lời câu tiếp theo: làm sao đưa một website đang chạy sang đường đi mới mà khách không gặp lỗi?
+
+Ý chính là tách hai việc. Việc thứ nhất là chuẩn bị cấu hình ở edge và thử nó. Việc thứ hai là đổi DNS để khách đi vào. Làm xong việc thứ nhất rồi mới làm việc thứ hai.
+
+## Ba cái tên dễ nhầm
+
+Một website đi qua Akamai có ba tên miền. Chúng trông giống nhau nhưng làm ba việc khác nhau.
+
+| Tên | Ví dụ | Dùng để |
+| :-- | :-- | :-- |
+| **Property hostname** | `www.example.com` | Khách gõ vào trình duyệt |
+| **Edge hostname** | `www.example.com.edgekey.net` | Đích của CNAME, dẫn tới máy chủ edge |
+| **Origin hostname** | `origin-www.example.com` | Edge dùng để tìm máy chủ gốc |
+
+Vì sao cần tên thứ ba? Trước đây `www.example.com` trỏ thẳng tới máy chủ gốc. Sau khi đổi, nó trỏ tới edge. Nếu edge cũng dùng tên đó để tìm máy chủ gốc thì sẽ tìm ra chính Akamai. Vì vậy máy chủ gốc cần một tên riêng.
+
+**Property** là bộ cấu hình phân phối: edge phải làm gì với request của những hostname nào. Tại một thời điểm, mỗi hostname chỉ dùng một property.
+
+### Xem một chuỗi CNAME thật
+
+Chính trang của Akamai cũng đi theo đường này. Lệnh `dig` hỏi DNS, giống việc trình duyệt làm trước khi mở trang. Lệnh này không gửi gì tới website.
+
+```bash wrap
+dig +noall +answer www.akamai.com
+```
+
+```text wrap
+www.akamai.com.		3551	IN	CNAME	www.akamai.com.edgekey.net.
+www.akamai.com.edgekey.net. 13	IN	A	23.200.143.86
+www.akamai.com.edgekey.net. 13	IN	A	23.200.143.88
+```
+
+Số và IP trên máy bạn sẽ khác. Đọc từ trái sang:
+
+- Dòng đầu là CNAME: tên khách gõ trỏ sang edge hostname.
+- Hai dòng sau là bản ghi A: edge hostname đổi ra IP của máy chủ edge.
+- Con số ở giữa là **TTL**, số giây máy khác được phép nhớ câu trả lời này trước khi hỏi lại.
+
+TTL quan trọng vào ngày chuyển. Ở đây CNAME còn được nhớ gần một giờ, còn IP chỉ được nhớ vài giây. Akamai đổi IP edge nhanh được. Còn bạn đổi CNAME thì người đã hỏi trước đó có thể vẫn dùng câu trả lời cũ cho tới khi hết TTL. Hãy hạ TTL của bản ghi này từ trước ngày chuyển, ít nhất một khoảng bằng TTL cũ.
+
+:::note[Tên miền trần thì sao]
+CNAME không được đứng chung tên với bản ghi khác. Tên miền trần như `example.com` luôn có sẵn các bản ghi bắt buộc của vùng DNS, nên không đặt CNAME ở đó được. Vì vậy ví dụ trong bài dùng `www`. Nếu cần tên miền trần, hãy hỏi nhà cung cấp DNS cách họ hỗ trợ.
+:::
+
+## Hai mạng: Staging và Production
+
+Akamai có hai mạng edge tách nhau. **Production** phục vụ khách thật. **Staging** là mạng nhỏ để bạn thử, không phục vụ khách.
+
+Property có **phiên bản** đánh số. Bạn sửa thoải mái cho tới khi kích hoạt. **Kích hoạt** (activate) là đưa một phiên bản lên một trong hai mạng. Kích hoạt rồi thì không sửa phiên bản đó được nữa, muốn đổi phải tạo phiên bản mới. Nhờ vậy, bạn luôn biết mạng nào đang chạy đúng cái gì, và có chỗ để quay về.
+
+Edge hostname trên Staging có thêm chữ `-staging` trước `.net`:
+
+```bash wrap
+dig +noall +answer www.akamai.com.edgekey-staging.net
+```
+
+```text wrap
+www.akamai.com.edgekey-staging.net. 300	IN CNAME e259222.dscx.akamaiedge-staging.net.
+e259222.dscx.akamaiedge-staging.net. 20	IN A	23.50.61.48
+e259222.dscx.akamaiedge-staging.net. 20	IN A	23.50.61.49
+```
+
+Tên này tự có khi edge hostname được tạo. Khách không bao giờ được DNS dẫn tới đây. Muốn thử, bạn phải tự bắt máy mình đi vào IP đó mà vẫn giữ nguyên tên `www.example.com`.
+
+Phải giữ nguyên tên vì tên được dùng ở hai chỗ:
+
+- **SNI**: tên miền mà trình duyệt nói ra lúc bắt đầu bắt tay TLS, để máy chủ biết đưa chứng chỉ nào.
+- **Header `Host`**: tên miền nằm trong request HTTP, để máy chủ biết bạn hỏi website nào.
+
+Có hai cách thường dùng: sửa file hosts (file trên máy bạn, ghi sẵn tên miền nào ứng với IP nào), như tài liệu Akamai hướng dẫn, hoặc dùng `curl --resolve` cho một lệnh. Cách nào cũng chỉ ảnh hưởng máy bạn.
+
+### Ở chặng thứ hai, edge xưng tên gì
+
+Khi gọi máy chủ gốc, edge cũng phải điền header `Host`. Trên Akamai, giá trị này do mục **Forward Host Header** quyết định. Thường bạn chọn gửi đúng tên khách đã gõ. Bạn cũng có thể chọn gửi origin hostname, hoặc một tên tự đặt.
+
+Giá trị này kéo theo hai thứ. Khi bật SNI cho chặng này, SNI lấy cùng giá trị. Với cách kiểm chứng chỉ mặc định, chứng chỉ của máy chủ gốc cũng phải có tên đó. Chọn sai một chỗ thì có tới ba chỗ có thể hỏng. Lab dưới đây sẽ làm hỏng có chủ ý.
+
+<Practice kind="local" needs="chỉ chạy ở localhost · cần Docker">
+
+## Lab trên máy bạn
+
+Bạn sẽ dựng ba nginx nhỏ: một máy chủ gốc, một edge đóng vai Production và một edge đóng vai Staging. Website tên là `www.shop.test`. Đuôi `.test` được dành riêng cho thử nghiệm, nên không đụng tên miền của ai.
+
+Đây **không phải** phần mềm của Akamai. Lab chỉ mô phỏng thứ tự công việc và cách các tên miền đi qua hai chặng.
+
+Lab dùng một image khoảng 9 MB, đã có ở bài 1. Máy cần có thêm `openssl`. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 30/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Tạo chứng chỉ
+
+Mỗi chặng có một chứng chỉ riêng. Hai chứng chỉ này tự ký, chỉ dùng cho lab:
+
+```bash wrap
+mkdir lab-bai-2 && cd lab-bai-2
+for n in edge origin; do
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
+-keyout $n.key -out $n.crt \
+-subj "/O=Chung chi cua $n/CN=www.shop.test" \
+-addext 'subjectAltName=DNS:www.shop.test,DNS:origin-www.shop.test' 2>/dev/null
+done
+ls
+```
+
+```text wrap
+edge.crt
+edge.key
+origin.crt
+origin.key
+```
+
+### Cấu hình máy chủ gốc
+
+Máy chủ gốc chỉ biết một website là `www.shop.test`. Ai hỏi tên khác thì nhận `404`. Nó cũng ghi log xem edge đã xưng tên gì:
+
+```bash wrap
+cat > origin.conf <<'EOF'
+log_format lab 'tu=$remote_addr sni=$ssl_server_name host=$host ma=$status';
+ssl_certificate /lab/origin.crt;
+ssl_certificate_key /lab/origin.key;
+
+server {
+  listen 443 ssl default_server;
+  default_type text/plain;
+  charset utf-8;
+  access_log /dev/stdout lab;
+  return 404 "máy chủ gốc: không có website tên $host\n";
+}
+server {
+  listen 443 ssl;
+  server_name www.shop.test;
+  default_type text/plain;
+  charset utf-8;
+  access_log /dev/stdout lab;
+  return 200 "máy chủ gốc: chào bạn đến shop\n";
+}
+EOF
+```
+
+### Cấu hình edge, phiên bản 1
+
+File này đóng vai property. Hai dòng `X-Lab-…` để bạn biết mình vừa gọi mạng nào, phiên bản mấy:
+
+```bash wrap
+cat > v1.conf <<'EOF'
+server {
+  listen 443 ssl;
+  server_name www.shop.test;
+  ssl_certificate /lab/edge.crt;
+  ssl_certificate_key /lab/edge.key;
+
+  location / {
+    proxy_pass https://lab-origin;
+    proxy_set_header Host www.shop.test;
+    proxy_ssl_server_name on;
+    proxy_ssl_name www.shop.test;
+    proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate /lab/origin.crt;
+    add_header X-Lab-Network $hostname always;
+    add_header X-Lab-Version v1 always;
+  }
+}
+EOF
+```
+
+- `proxy_set_header Host` tương ứng với Forward Host Header.
+- `proxy_ssl_name` là tên dùng cho SNI và để so với chứng chỉ của máy chủ gốc.
+- `proxy_ssl_verify on` bắt edge kiểm chứng chỉ đó.
+
+### Chạy ba container
+
+Mỗi mạng có một thư mục riêng. Lúc đầu cả hai đều chạy phiên bản 1:
+
+```bash wrap
+mkdir production staging
+cp v1.conf production/edge.conf
+cp v1.conf staging/edge.conf
+docker network create lab-edge
+docker run -d --name lab-origin --network lab-edge \
+-v "$PWD":/lab:ro -v "$PWD/origin.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-production --hostname production --network lab-edge \
+-p 127.0.0.1:8443:443 -v "$PWD":/lab:ro -v "$PWD/production":/etc/nginx/conf.d:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-staging --hostname staging --network lab-edge \
+-p 127.0.0.1:8444:443 -v "$PWD":/lab:ro -v "$PWD/staging":/etc/nginx/conf.d:ro \
+nginx:1.30.9-alpine-slim
+```
+
+Tạo hai lệnh ngắn. `khach` đi như khách thật, vào Production. `thu` đi như bạn lúc thử, vào Staging:
+
+```bash wrap
+khach() { curl --cacert edge.crt --connect-to www.shop.test:443:127.0.0.1:8443 "$@" https://www.shop.test/; }
+thu() { curl --cacert edge.crt --connect-to www.shop.test:443:127.0.0.1:8444 "$@" https://www.shop.test/; }
+```
+
+Cả hai gọi cùng một URL `https://www.shop.test/`. Phần `--connect-to` chỉ đổi nơi kết nối tới, còn SNI và `Host` giữ nguyên. Với Staging thật, bạn dùng `--resolve www.example.com:443:IP`, vì ở đó hai mạng khác IP chứ không khác cổng.
+
+### Khách đang thấy gì
+
+```bash wrap
+khach -si | grep -E '^(HTTP|X-Lab)|gốc'
+```
+
+```text wrap
+HTTP/1.1 200 OK
+X-Lab-Network: production
+X-Lab-Version: v1
+máy chủ gốc: chào bạn đến shop
+```
+
+Khách nhận chứng chỉ nào?
+
+```bash wrap
+khach -sv -o /dev/null 2>&1 | grep 'subject:'
+```
+
+```text wrap
+*  subject: O=Chung chi cua edge; CN=www.shop.test
+```
+
+Đó là chứng chỉ của edge, vì TLS của chặng 1 kết thúc ở edge. Khách không thấy chứng chỉ của máy chủ gốc. Giờ xem chặng 2 từ phía máy chủ gốc:
+
+```bash wrap
+docker logs lab-origin 2>&1 | grep sni= | tail -1
+```
+
+```text wrap
+tu=172.22.0.3 sni=www.shop.test host=www.shop.test ma=200
+```
+
+IP trên máy bạn có thể khác. Bên gọi là edge, và nó xưng đúng tên `www.shop.test` ở cả SNI lẫn `Host`.
+
+### Phiên bản 2: hỏng ở máy chủ gốc
+
+Giả sử có người tạo phiên bản 2 và chọn gửi origin hostname thay cho tên khách gõ. Nghe hợp lý, vì edge đang gọi máy chủ gốc mà. Kích hoạt nó trên Staging:
+
+```bash wrap
+sed -e 's/Host www/Host origin-www/' -e 's/ssl_name www/ssl_name origin-www/' -e 's/ v1 / v2 /' v1.conf > v2.conf
+cp v2.conf staging/edge.conf
+docker exec lab-staging nginx -s reload 2>/dev/null
+sleep 1
+thu -si | grep -E '^(HTTP|X-Lab)|gốc'
+```
+
+```text wrap
+HTTP/1.1 404 Not Found
+X-Lab-Network: staging
+X-Lab-Version: v2
+máy chủ gốc: không có website tên origin-www.shop.test
+```
+
+Kết nối vẫn thông và chứng chỉ vẫn đúng, vì nó có cả hai tên. Nhưng máy chủ gốc chọn website theo `Host`, và nó không có website nào tên `origin-www.shop.test`. Log của nó xác nhận:
+
+```bash wrap
+docker logs lab-origin 2>&1 | grep sni= | tail -1
+```
+
+```text wrap
+tu=172.22.0.4 sni=origin-www.shop.test host=origin-www.shop.test ma=404
+```
+
+Trong lúc đó, khách thật vẫn bình thường:
+
+```bash wrap
+khach -si | grep -E '^(HTTP|X-Lab)|gốc'
+```
+
+```text wrap
+HTTP/1.1 200 OK
+X-Lab-Network: production
+X-Lab-Version: v1
+máy chủ gốc: chào bạn đến shop
+```
+
+Đây là lý do có Staging. Có hai cách sửa: đổi lại Forward Host Header, hoặc khai thêm tên đó ở máy chủ gốc.
+
+### Phiên bản 3: hỏng ở chặng TLS thứ hai
+
+Phiên bản 3 đã gửi đúng `Host`, nhưng lại chờ một tên cũ trong chứng chỉ của máy chủ gốc:
+
+```bash wrap
+sed -e 's/ssl_name www/ssl_name shop-cu/' -e 's/ v1 / v3 /' v1.conf > v3.conf
+cp v3.conf staging/edge.conf
+docker exec lab-staging nginx -s reload 2>/dev/null
+sleep 1
+thu -si | grep -E '^(HTTP|X-Lab)|gốc'
+```
+
+```text wrap
+HTTP/1.1 502 Bad Gateway
+X-Lab-Network: staging
+X-Lab-Version: v3
+```
+
+Lần này không có dòng nào của máy chủ gốc. Mã `502` do edge tự trả. Log của edge nói lý do:
+
+```bash wrap
+docker logs lab-staging 2>&1 | grep -o 'upstream SSL certificate does not match "[^"]*"' | tail -1
+docker logs lab-origin 2>&1 | grep -c 'shop-cu'
+```
+
+```text wrap
+upstream SSL certificate does not match "shop-cu.shop.test"
+0
+```
+
+Số `0` nghĩa là máy chủ gốc không ghi request nào cho tên này. Edge đã dừng ngay sau khi xem chứng chỉ, chưa gửi request HTTP.
+
+So hai lỗi, bạn có một cách khoanh vùng nhanh:
+
+| Bạn thấy | Request đã tới đâu | Xem ở đâu trước |
+| :-- | :-- | :-- |
+| Trang lỗi do máy chủ gốc viết, log của nó có dòng mới | Tới máy chủ gốc | `Host`, cấu hình website ở máy chủ gốc |
+| Trang lỗi do edge viết, máy chủ gốc không có dòng nào | Dừng ở edge | Tên máy chủ gốc, chứng chỉ, tường lửa giữa hai bên |
+
+Mã `502` là của nginx. Mã lỗi trên Akamai có thể khác, nhưng câu hỏi "ai viết trang lỗi này" vẫn dùng được.
+
+### Phiên bản 4: đạt trên Staging
+
+```bash wrap
+sed -e 's/ v1 / v4 /' v1.conf > v4.conf
+cp v4.conf staging/edge.conf
+docker exec lab-staging nginx -s reload 2>/dev/null
+sleep 1
+thu -si | grep -E '^(HTTP|X-Lab)|gốc'
+```
+
+```text wrap
+HTTP/1.1 200 OK
+X-Lab-Network: staging
+X-Lab-Version: v4
+máy chủ gốc: chào bạn đến shop
+```
+
+Khi thử, hãy luôn đọc hai dòng `X-Lab`. Nhận được `200` chưa đủ. Nếu quên trỏ máy mình sang Staging, bạn cũng nhận `200`, nhưng là từ bản cũ.
+
+Một lỗi thử khác là gọi thẳng bằng IP:
+
+```bash wrap
+curl -s --cacert edge.crt https://127.0.0.1:8444/
+echo $?
+```
+
+```text wrap
+60
+```
+
+Mã `60` của curl nghĩa là không xác thực được chứng chỉ. Chứng chỉ cấp cho `www.shop.test`, còn bạn lại gọi `127.0.0.1`. Đừng thêm `-k` để bỏ qua. Làm vậy là bạn đang thử một request mà khách không bao giờ gửi.
+
+### Lên Production, rồi quay về
+
+Đưa đúng phiên bản vừa thử lên Production:
+
+```bash wrap
+cp v4.conf production/edge.conf
+docker exec lab-production nginx -s reload 2>/dev/null
+sleep 1
+khach -si | grep X-Lab
+```
+
+```text wrap
+X-Lab-Network: production
+X-Lab-Version: v4
+```
+
+Giả sử vài phút sau có sự cố. Phiên bản 1 vẫn còn nguyên, nên quay về là kích hoạt lại nó:
+
+```bash wrap
+cp v1.conf production/edge.conf
+docker exec lab-production nginx -s reload 2>/dev/null
+sleep 1
+khach -si | grep X-Lab
+```
+
+```text wrap
+X-Lab-Network: production
+X-Lab-Version: v1
+```
+
+Bạn không phải nhớ hôm qua cấu hình ra sao, cũng không sửa tay lúc đang vội.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-origin lab-production lab-staging
+docker network rm lab-edge
+cd .. && rm -r lab-bai-2
+```
+
+Bài 3 dùng lại image này. Nếu không học tiếp thì xoá bằng `docker image rm nginx:1.30.9-alpine-slim`.
+
+### Lỗi hay gặp
+
+**`curl: (7)` hoặc `curl: (35)`**: container chưa chạy xong hoặc đã dừng. Xem `docker ps -a`, rồi `docker logs lab-staging`.
+
+**Log có `host not found in upstream "lab-origin"`**: máy chủ gốc không chạy nên edge không khởi động được. Xem `docker logs lab-origin`, sửa xong thì chạy `docker start lab-origin lab-production lab-staging`.
+
+**`khach: command not found`**: bạn đã mở terminal mới. Vào lại thư mục `lab-bai-2` rồi tạo lại hai lệnh ngắn.
+
+**Cổng 8443 hoặc 8444 bị chiếm**: xoá container bị lỗi, đổi số cổng trong lệnh `docker run`, và đổi cùng số đó trong `khach` hoặc `thu`.
+
+**`Conflict. The container name … is already in use`**: container cũ vẫn còn. Chạy `docker rm -f lab-origin lab-production lab-staging` rồi dựng lại.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| `v1.conf`, `v2.conf`… | Phiên bản của property |
+| Chép file rồi nạp lại nginx | Kích hoạt phiên bản trên một mạng |
+| Có hiệu lực sau khoảng một giây | Staging thường không quá 3 phút, Production tới 15 phút, có trường hợp tới 60 phút |
+| `X-Lab-Network: staging` | Header `X-Akamai-Staging` trong phản hồi của Staging |
+| `--connect-to` tới cổng khác | File hosts hoặc `--resolve` tới IP của Staging |
+| Kích hoạt lại `v1.conf` | Fast Fallback (nút quay về phiên bản chạy ngay trước đó), hoặc kích hoạt lại phiên bản cũ |
+
+Bốn chỗ lab đơn giản hơn thật:
+
+- **Production cập nhật theo đợt.** Akamai đưa cấu hình tới các máy đang có khách trước, theo dõi lỗi, rồi mới tới phần còn lại. Trong lúc đó, hai khách có thể gặp hai phiên bản.
+- **Fast Fallback có hạn.** Bạn có 60 phút sau khi kích hoạt xong. Quá hạn thì chọn phiên bản cũ và kích hoạt như thường. Một số trường hợp không dùng được, ví dụ khi đổi hơn 10 hostname một lần.
+- **IP của Staging thay đổi.** Hãy tra lại bằng `dig` trước mỗi đợt thử, đừng dùng IP ghi từ tuần trước.
+- **Staging dùng để thử chức năng, không để đo tốc độ.** Nó chỉ là một phần nhỏ số máy chủ.
+
+Đuôi edge hostname cũng tuỳ mức bảo mật bạn chọn. `edgekey.net` đi với Enhanced TLS, mức dành cho website có yêu cầu chặt như chuẩn thẻ thanh toán PCI. `edgesuite.net` đi với Standard TLS, mức thường.
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Chỉ làm với tên miền bạn quản lý, và nên bắt đầu bằng một hostname ít quan trọng.
+
+1. Tạo bản ghi DNS cho máy chủ gốc, ví dụ `origin-www.example.com`.
+2. Trong [Control Center](https://control.akamai.com/), vào **Content delivery > CDN > Properties** và mở property của bạn.
+3. Kiểm tra ba chỗ: property hostname, edge hostname đi kèm, và mục Origin Server với Forward Host Header.
+4. Nếu tài khoản bắt buộc, hãy chứng minh bạn sở hữu tên miền. Akamai đang mở rộng yêu cầu này dần.
+5. Mở thẻ **Activate**, kích hoạt phiên bản trên Staging.
+6. Lấy edge hostname, thêm `-staging` trước `.net`, rồi dùng `dig` để lấy IP.
+7. Trỏ máy mình vào IP đó bằng file hosts, hoặc dùng `curl --resolve`. Phản hồi phải có header `X-Akamai-Staging`. Giá trị là `ESSL` với Enhanced TLS, `EdgeSuite` với Standard TLS.
+8. Thử các việc khách hay làm: đăng nhập, giỏ hàng, tải file. Xong thì xoá dòng vừa thêm trong file hosts.
+9. Kích hoạt cùng phiên bản đó trên Production.
+10. Cuối cùng mới đổi DNS: thay bản ghi của `www.example.com` bằng CNAME trỏ tới edge hostname.
+
+Nếu dùng chứng chỉ riêng, hãy tự kiểm tra chứng chỉ đã có trên Staging chưa. Hai trang tài liệu của Akamai đang nói khác nhau về việc nó có được tự đưa lên Staging hay không.
+
+Muốn rút lui sau bước 10, hãy đổi DNS trước, rồi mới tắt property. Làm ngược lại thì khách vẫn tới edge mà edge không còn cấu hình để phục vụ.
+
+</Practice>
+
+Đổi DNS xong, khách đi qua edge. Nhưng IP máy chủ gốc vẫn còn đó, ai biết thì vẫn gọi thẳng được. Bài 8 xử lý chuyện này.
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/hostname-staging-production/1"
+	question="Bản ghi CNAME của www.example.com nên trỏ tới đâu khi đi qua Akamai?"
+	options={["Origin hostname", "Edge hostname", "IP của máy chủ gốc"]}
+	answer={1}
+	explain="CNAME đưa khách tới edge. Origin hostname chỉ dành cho edge dùng khi tìm máy chủ gốc."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/hostname-staging-production/2"
+	question="Khi thử Staging, vì sao phải giữ nguyên tên www.example.com thay vì gọi bằng IP?"
+	options={["Vì gọi bằng IP chậm hơn", "Vì Staging không có IP", "Vì SNI và Host đều dùng tên đó"]}
+	answer={2}
+	explain="Tên quyết định chứng chỉ được đưa ra và website được chọn. Trong lab, gọi bằng IP làm curl báo mã 60."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/hostname-staging-production/3"
+	question="Trên Staging bạn nhận 502, còn log máy chủ gốc không có request nào. Nên xem gì trước?"
+	options={["Kết nối và chứng chỉ giữa edge với máy chủ gốc", "Nội dung trang web ở máy chủ gốc", "TTL của bản ghi CNAME"]}
+	answer={0}
+	explain="Request dừng ở edge, giống phiên bản 3 trong lab. Máy chủ gốc chưa nhận request nào nên nội dung trang không phải nguyên nhân."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/hostname-staging-production/4"
+	question="Bạn nhận 200 khi thử phiên bản mới. Điều gì chứng tỏ bạn đang thử đúng chỗ?"
+	options={["Trang tải nhanh hơn", "Phản hồi có dấu hiệu của mạng Staging", "Mã 200 là đủ"]}
+	answer={1}
+	explain="Production với bản cũ cũng trả 200. Trong lab, hãy nhìn X-Lab-Network. Trên Akamai, hãy nhìn X-Akamai-Staging."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/hostname-staging-production/5"
+	question="Thứ tự nào an toàn khi đưa website qua edge lần đầu?"
+	options={["Đổi DNS, kích hoạt Production, thử Staging", "Kích hoạt Production, đổi DNS, thử Staging", "Thử Staging, kích hoạt Production, đổi DNS"]}
+	answer={2}
+	explain="Đổi DNS là lúc khách bắt đầu đi vào. Trước đó, cấu hình phải được thử và phải có sẵn trên Production."
+/>
+
+Bạn đã đưa một hostname qua edge, bắt hai lỗi trước khi khách gặp, và biết đường quay về. Edge lúc này mới chỉ chuyển tiếp request. [Bài 3](/courses/akamai-waf-ddos/security-configuration-dau-tien/) sẽ gắn lớp bảo vệ vào nó, bắt đầu ở chế độ chỉ ghi nhận.

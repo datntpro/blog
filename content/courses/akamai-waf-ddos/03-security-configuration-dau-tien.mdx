@@ -1,6 +1,428 @@
 ---
 title: "Tạo security configuration đầu tiên"
+description: "Dựng WAF chỉ ghi nhận, đếm request sẽ bị chặn, rồi gán hai chính sách theo đường dẫn và thấy thứ tự khớp làm mất lớp chặn."
 order: 3
 lab: "WAF ở chế độ chỉ cảnh báo"
-draft: true
+draft: false
+publishDate: 2026-12-30
+checkedDate: 2026-12-30
+sources:
+  - { title: "Akamai: App & API Protector, cấu hình và năm phút đầu", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector", note: "bản thường, không phải Hybrid" }
+  - { title: "Akamai API: match target cần bật ở cả hai nơi", url: "https://techdocs.akamai.com/application-security/reference/post-match-targets" }
+  - { title: "Akamai API: thứ tự match target", url: "https://techdocs.akamai.com/application-security/reference/put-match-targets-sequence" }
+  - { title: "Akamai API: các lớp bảo vệ trong một policy", url: "https://techdocs.akamai.com/application-security/reference/get-policy-protections" }
+  - { title: "Akamai API: thêm hostname và kích hoạt", url: "https://techdocs.akamai.com/application-security/reference/modify-and-activate-a-config-version" }
+  - { title: "Akamai API: hostname nào chọn được", url: "https://techdocs.akamai.com/application-security/reference/get-selectable-hostnames" }
+  - { title: "Akamai API: hostname không hợp lệ khi kích hoạt", url: "https://techdocs.akamai.com/application-security/reference/activate-with-invalid-hostnames" }
+  - { title: "Akamai API: kích hoạt trên Staging hoặc Production", url: "https://techdocs.akamai.com/application-security/reference/post-activations" }
+  - { title: "Akamai API: hành động của attack group", url: "https://techdocs.akamai.com/application-security/reference/put-attack-group" }
+  - { title: "Image Docker của OWASP CRS", url: "https://github.com/coreruleset/modsecurity-crs-docker" }
+  - { title: "ModSecurity v3: SecRuleEngine và ctl", url: "https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)" }
 ---
+
+Sau bài 2, website đã đi qua edge. Nhưng edge mới chỉ chuyển tiếp request. Bài này gắn lớp bảo vệ vào, theo cách không làm khách thật bị chặn oan trong ngày đầu.
+
+Có hai câu hỏi phải trả lời trước khi bật bất cứ thứ gì:
+
+1. Request nào được kiểm tra, và theo bộ quy tắc nào?
+2. Khi thấy dấu hiệu tấn công thì làm gì: ghi lại, hay chặn?
+
+Trên Akamai, câu trả lời nằm trong **security configuration**, tức là bộ cấu hình bảo mật.
+
+## Bốn mảnh của một cấu hình
+
+- **Security configuration** là cái hộp ngoài cùng. Nó có phiên bản, và một hộp bảo vệ được nhiều hostname. Tại một thời điểm, mỗi hostname chỉ thuộc một cấu hình đang chạy.
+- **Security policy** (chính sách) nằm trong hộp. Nó quy định mỗi lớp bảo vệ phản ứng ra sao. Một hộp có thể có nhiều policy.
+- **Lớp bảo vệ** là từng loại kiểm tra: WAF, giới hạn tốc độ, chống gửi chậm, chặn theo IP hoặc khu vực. Mỗi lớp bật hay tắt riêng trong từng policy.
+- **Match target** nối request với policy. Nó nói: hostname này, đường dẫn này, thì dùng policy kia.
+
+Lấy ví dụ một cửa hàng. Trang web cho người xem và API cho ứng dụng gọi có kiểu request khác nhau. Bạn có thể để trang web ở chế độ ghi nhận, trong khi API đã hiểu rõ thì chặn luôn. Đó là hai policy và hai match target trong cùng một cấu hình.
+
+:::note[Tuỳ gói sản phẩm]
+App & API Protector bản thường có một security configuration, và dùng nhiều policy cho các hostname khác nhau. Match target để chia theo đường dẫn, và việc có nhiều security configuration, thuộc bản có thêm **Advanced Security Management**. Hãy xem hợp đồng của bạn trước khi thiết kế.
+:::
+
+### Request không khớp thì sao
+
+Tài liệu của Akamai nói rõ: request không khớp match target nào thì không được kiểm tra. Nó không bị chặn, và cũng không có cảnh báo.
+
+Đây là chỗ dễ hiểu lầm nhất. Một bảng báo cáo trống có thể nghĩa là không ai tấn công. Nó cũng có thể nghĩa là bạn quên khai một hostname. Lab bên dưới cho bạn thấy cả hai trường hợp giống nhau thế nào.
+
+### Property và security configuration là hai thứ riêng
+
+Bài 2 nói về property, cấu hình phân phối. Security configuration là một bộ khác, có phiên bản riêng và được kích hoạt riêng. Cả hai đều có Staging và Production.
+
+Thứ tự là property trước. Muốn tạo security configuration, bạn phải có cấu hình phân phối đang chạy, ít nhất trên Staging. Nếu hostname chưa gắn với property nào, WAF không bảo vệ được nó.
+
+## Ghi nhận trước, chặn sau
+
+Mỗi nhóm luật có thể để ở **Alert** (ghi lại, vẫn cho qua) hoặc **Deny** (từ chối). Cấu hình tạo bằng trình hướng dẫn của Akamai bật các lớp bảo vệ, với hành động là Alert. Akamai khuyên theo dõi vài tuần rồi mới tinh chỉnh.
+
+Vì sao không chặn ngay? Bài 1 đã có câu trả lời: một người tìm cách sửa file `/etc/hosts` bị chặn oan. Bạn không đoán trước được website của mình có bao nhiêu trường hợp như vậy. Chế độ ghi nhận cho bạn đếm, mà không khách nào phải chịu.
+
+Cái giá cũng rõ: trong thời gian đó, tấn công vẫn đi qua. Ghi nhận là một giai đoạn có ngày kết thúc, không phải đích đến.
+
+<Practice kind="local" needs="chỉ chạy ở localhost · cần Docker">
+
+## Lab trên máy bạn
+
+Bạn sẽ dùng lại WAF mã nguồn mở của bài 1, với bộ luật OWASP CRS. Lần này bạn tự viết phần match target và policy cho nó.
+
+Đây **không phải** phần mềm hay bộ luật của Akamai. Lab mượn cùng cách chia mảnh để bạn thấy từng mảnh làm gì.
+
+Hai image tải về khoảng 48 MB, đã có nếu bạn giữ lại từ bài 1. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 30/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng lab ở chế độ ghi nhận
+
+Web mẫu lần này trả lời mọi đường dẫn:
+
+```bash wrap
+mkdir lab-bai-3 && cd lab-bai-3
+cat > web.conf <<'EOF'
+server {
+  listen 80;
+  default_type text/plain;
+  charset utf-8;
+  return 200 "web mẫu: đã nhận\n";
+}
+EOF
+```
+
+Chạy web mẫu và WAF. Biến `MODSEC_RULE_ENGINE=DetectionOnly` bảo WAF chạy đủ luật nhưng không chặn:
+
+```bash wrap
+docker network create lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/web.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-waf --network lab-edge \
+-p 127.0.0.1:8080:8080 -e BACKEND=http://lab-web:80 \
+-e MODSEC_RULE_ENGINE=DetectionOnly \
+owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+```
+
+Khi `docker ps` hiện `(healthy)` cạnh `lab-waf` thì làm tiếp. Việc này mất khoảng 30 giây.
+
+### Request xấu đi qua, nhưng để lại dấu
+
+Gửi lại request xấu của bài 1:
+
+```bash wrap
+curl -s 'http://localhost:8080/?file=../../etc/passwd'
+```
+
+```text wrap
+web mẫu: đã nhận
+```
+
+Ở bài 1, request này nhận `403`. Lần này nó tới được web mẫu. Xem WAF ghi gì:
+
+```bash wrap
+docker logs lab-waf 2>&1 | grep '^{"transaction"' | tail -1 | grep -oE '"is_interrupted":[a-z]+|"http_code":[0-9]+|"secrules_engine":"[A-Za-z]+"|Total Score: [0-9]+'
+```
+
+```text wrap
+"is_interrupted":false
+"http_code":200
+"secrules_engine":"DetectionOnly"
+Total Score: 30
+```
+
+- `is_interrupted` là `false`: WAF không cắt ngang.
+- `Total Score: 30`: điểm vẫn bằng bài 1. Luật chạy đủ, chỉ có hành động là khác.
+
+Dòng `Total Score` do luật 949110 ghi khi tổng điểm chạm ngưỡng. Vì vậy, ở chế độ này, mỗi bản ghi có luật 949110 là một request **sẽ bị chặn** nếu bạn bật chặn.
+
+### Đếm trước khi quyết định
+
+Giả sử đây là sáu lượt tìm kiếm trong một ngày. Năm lượt đầu là khách thật, lượt cuối là một mẫu tấn công:
+
+```bash wrap
+for q in 'áo khoác nam' 'giày size 42' 'balo laptop' 'cách sửa file /etc/hosts' 'quà sinh nhật' "1' OR '1'='1"; do
+curl -s -o /dev/null -w '%{http_code}\n' -G --data-urlencode "q=$q" 'http://localhost:8080/tim-kiem'
+done
+```
+
+```text wrap
+200
+200
+200
+200
+200
+200
+```
+
+Nhìn từ phía khách, không có gì xảy ra. Giờ hỏi log: những lượt nào sẽ bị chặn?
+
+```bash wrap
+docker logs lab-waf 2>&1 | grep '"ruleId":"949110"' | grep -oE '"uri":"/tim-kiem[^"]*"'
+```
+
+```text wrap
+"uri":"/tim-kiem?q=c%c3%a1ch+s%e1%bb%ada+file+%2fetc%2fhosts"
+"uri":"/tim-kiem?q=1%27+OR+%271%27%3d%271"
+```
+
+Hai trong sáu. Một là tấn công, một là khách thật. Nếu bật chặn ngay từ đầu, bạn chặn được một kẻ xấu và làm mất một khách, mà chỉ biết khi khách phàn nàn.
+
+Chế độ ghi nhận đổi câu hỏi "có nên bật không" thành "hai dòng này là gì". Cách xử lý dòng của khách thật nằm ở bài 5.
+
+### Viết match target và policy
+
+Giờ chia request thành hai nhóm, như ví dụ cửa hàng:
+
+- `www.shop.test`: policy `web`, chỉ ghi nhận.
+- `www.shop.test/api/`: policy `api`, chặn.
+
+Mỗi mảnh là một file nhỏ, để lát nữa bạn xếp lại thứ tự. Đầu tiên là mặc định: chưa khớp gì thì chưa có policy.
+
+```bash wrap
+cat > mac-dinh.conf <<'EOF'
+SecAction "id:1000,phase:1,pass,nolog,setvar:tx.policy=none"
+EOF
+cat > target-web.conf <<'EOF'
+SecRule REQUEST_HEADERS:Host "@streq www.shop.test" "id:1001,phase:1,pass,nolog,setvar:tx.policy=web"
+EOF
+cat > target-api.conf <<'EOF'
+SecRule REQUEST_HEADERS:Host "@streq www.shop.test" "id:1002,phase:1,pass,nolog,chain"
+  SecRule REQUEST_FILENAME "@beginsWith /api/" "t:none,t:normalizePath,setvar:tx.policy=api"
+EOF
+```
+
+Mỗi target chỉ gắn một cái tên vào biến `tx.policy`. Hai dòng trong `target-api.conf` nối bằng `chain`, nghĩa là phải đúng cả hostname lẫn đường dẫn.
+
+Tiếp theo là policy, nơi quy định hành động:
+
+```bash wrap
+cat > policy.conf <<'EOF'
+SecRule TX:policy "@streq none" "id:1010,phase:1,pass,nolog,ctl:ruleEngine=Off"
+SecRule TX:policy "@streq web" "id:1011,phase:1,pass,nolog,ctl:ruleEngine=DetectionOnly"
+SecRule TX:policy "@streq api" "id:1012,phase:1,pass,nolog,ctl:ruleEngine=On"
+EOF
+```
+
+`ctl:ruleEngine` đổi chế độ của WAF cho riêng request đó. `Off` là không kiểm tra, giống request không khớp match target nào.
+
+### Kích hoạt phiên bản 1
+
+Ghép các mảnh thành một file. Lệnh ngắn `kichhoat` chép file vào WAF và nạp lại:
+
+```bash wrap
+cat mac-dinh.conf target-web.conf target-api.conf policy.conf > v1.conf
+kichhoat() {
+docker cp "$1" lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf >/dev/null 2>&1
+docker exec lab-waf nginx -s reload 2>&1 | grep emerg
+sleep 2
+}
+kichhoat v1.conf
+```
+
+Lệnh này không in gì nếu cấu hình đúng. Thêm một lệnh ngắn để gửi request xấu tới một hostname và đường dẫn:
+
+```bash wrap
+goi() { curl -s -o /dev/null -w '%{http_code}\n' -H "Host: $1" "http://localhost:8080$2?file=../../etc/passwd"; }
+goi www.shop.test /
+goi www.shop.test /api/don-hang
+goi blog.shop.test /
+```
+
+```text wrap
+200
+403
+200
+```
+
+Cùng một nội dung xấu, ba nơi nhận, và chỉ API chặn. Một request API bình thường vẫn qua:
+
+```bash wrap
+curl -s -H 'Host: www.shop.test' 'http://localhost:8080/api/don-hang'
+```
+
+```text wrap
+web mẫu: đã nhận
+```
+
+### Hai số 200 không giống nhau
+
+Trang web và blog đều trả `200`. Hãy đếm bản ghi của từng hostname trong log:
+
+```bash wrap
+docker logs lab-waf 2>&1 | grep '^{"transaction"' | grep -c '"Host":"www.shop.test"'
+docker logs lab-waf 2>&1 | grep '^{"transaction"' | grep -c '"Host":"blog.shop.test"'
+```
+
+```text wrap
+2
+0
+```
+
+`www.shop.test` có hai bản ghi: một được cho qua, một bị chặn. `blog.shop.test` không có bản ghi nào, dù nó vừa nhận đúng request xấu đó.
+
+Nếu chỉ nhìn báo cáo tấn công, bạn sẽ tưởng blog rất yên bình. Vì vậy, đừng chỉ hỏi "có cảnh báo không". Hãy hỏi thêm "hostname nào chưa có trong cấu hình".
+
+### Đổi thứ tự, mất lớp chặn
+
+Request `/api/don-hang` khớp cả hai target, vì nó cũng thuộc `www.shop.test`. Trong lab, target đứng sau ghi đè target đứng trước. Thử đưa target rộng xuống cuối:
+
+```bash wrap
+cat mac-dinh.conf target-api.conf target-web.conf policy.conf > v2.conf
+kichhoat v2.conf
+goi www.shop.test /api/don-hang
+```
+
+```text wrap
+200
+```
+
+API không còn chặn nữa. Không luật nào bị xoá, không policy nào bị sửa, và không có thông báo lỗi. Chỉ có hai dòng đổi chỗ.
+
+Tài liệu của Akamai cũng khuyên xếp tiêu chí cụ thể hơn ở **cuối**. Nếu bạn quen với tường lửa kiểu "khớp dòng đầu tiên thì dừng", thói quen đó ngược lại với ở đây.
+
+Quay về phiên bản 1 và thử lại:
+
+```bash wrap
+kichhoat v1.conf
+goi www.shop.test /api/don-hang
+```
+
+```text wrap
+403
+```
+
+Mỗi lần đổi thứ tự, hãy thử lại ít nhất một request cho mỗi target. Nhìn cấu hình bằng mắt rất dễ bỏ sót lỗi này.
+
+### Thêm hostname còn thiếu
+
+Đưa blog vào, dùng chung policy `web`:
+
+```bash wrap
+cat > target-blog.conf <<'EOF'
+SecRule REQUEST_HEADERS:Host "@streq blog.shop.test" "id:1003,phase:1,pass,nolog,setvar:tx.policy=web"
+EOF
+cat mac-dinh.conf target-web.conf target-blog.conf target-api.conf policy.conf > v3.conf
+kichhoat v3.conf
+goi blog.shop.test /
+docker logs lab-waf 2>&1 | grep '^{"transaction"' | grep -c '"Host":"blog.shop.test"'
+```
+
+```text wrap
+200
+1
+```
+
+Khách của blog vẫn nhận `200` như cũ. Khác biệt là giờ bạn nhìn thấy request xấu. Hostname mới nên bắt đầu như vậy: thấy trước, chặn sau.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-web
+docker network rm lab-edge
+cd .. && rm -r lab-bai-3
+```
+
+Bài 4 dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name "/lab-waf" is already in use`**: container của bài 1 vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
+
+**`network with name lab-edge already exists`**: mạng của bài trước vẫn còn. Dùng luôn được, bỏ qua thông báo này.
+
+**`kichhoat` in ra dòng có chữ `emerg`**: file cấu hình sai cú pháp. WAF vẫn chạy bản cũ. Sửa file rồi kích hoạt lại.
+
+**`goi` luôn trả `200` ở API**: xem lại thứ tự ghép file. `target-api.conf` phải đứng sau `target-web.conf`.
+
+**Số bản ghi lớn hơn trong bài**: bạn đã gửi request nhiều lần hơn. Log cộng dồn cho tới khi xoá container.
+
+**Cổng 8080 bị chiếm**: chạy `docker rm -f lab-waf`, dựng lại với `-p 127.0.0.1:8081:8080`, và đổi `8080` thành `8081` trong các lệnh `curl` và trong `goi`.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| `v1.conf`, `v2.conf`, `v3.conf` | Phiên bản của security configuration |
+| `policy.conf` với `web` và `api` | Security policy |
+| `target-….conf` | Match target, thuộc bản có Advanced Security Management |
+| `DetectionOnly` và `On` | Alert và Deny |
+| Không khớp target thì `Off` | Không khớp match target thì không được kiểm tra |
+| `kichhoat` | Kích hoạt trên Staging, rồi trên Production |
+
+Ba chỗ khác nhau:
+
+- **Alert và Deny chi tiết hơn.** Lab đổi chế độ cho cả WAF một lúc. Trên Akamai, bạn chọn cho từng attack group (nhóm luật cùng loại tấn công). Bài 4 đi sâu hơn.
+- **Phải bật ở hai nơi.** Theo tài liệu API, một lớp bảo vệ chỉ có tác dụng khi được bật ở cả match target lẫn security policy.
+- **Có chế độ đánh giá cho hostname mới.** Khi thêm hostname, bạn có thể cho nó chạy thử với cấu hình hiện có. Lúc đó, lớp nào đang để Deny cũng chỉ ghi cảnh báo.
+
+Tài liệu khuyên xếp target cụ thể ở cuối, nhưng không giải thích kỹ cơ chế khi một request khớp nhiều target. Lab chọn cách "sau ghi đè trước" để khớp với lời khuyên đó. Trên hệ thống thật, hãy thử trên Staging thay vì suy luận.
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Các bước này dành cho App & API Protector bản thường, không áp dụng cho bản Hybrid. Tên menu có thể đổi.
+
+1. Kiểm tra property của bài 2 đang chạy, ít nhất trên Staging.
+2. Trong [Control Center](https://control.akamai.com/), vào **Security > Web app & API protection > Web Security**.
+3. Chọn **Create New Security Configuration**, giữ **Use recommended presets**, rồi chọn **Create**.
+4. Đi theo trình hướng dẫn và chọn hostname. Hostname không chọn được thường vì chưa gắn với property, hoặc thuộc hợp đồng khác.
+5. Mở lại cấu hình vừa tạo. Ghi ra giấy: hostname nào có mặt, policy nào áp dụng, hành động là gì. Theo tài liệu, tất cả bắt đầu ở Alert.
+6. Chọn **Activate**, chọn mạng **Staging**, ghi chú bạn đã đổi gì.
+7. Trỏ máy mình vào Staging như bài 2 và thử các việc khách hay làm trên website của bạn.
+8. Ổn thì kích hoạt trên **Production**, vẫn để Alert.
+9. Hẹn ngày xem lại báo cáo. Akamai gợi ý theo dõi vài tuần.
+
+Chưa chuyển nhóm nào sang Deny ở bài này. Bài 5 sẽ làm việc đó, sau khi bạn biết đọc log.
+
+</Practice>
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/security-configuration-dau-tien/1"
+	question="Mảnh nào quyết định request tới /api/ dùng chính sách nào?"
+	options={["Match target", "Phiên bản của cấu hình", "Lớp bảo vệ"]}
+	answer={0}
+	explain="Match target nối hostname và đường dẫn với một security policy. Policy mới là nơi quy định hành động."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/security-configuration-dau-tien/2"
+	question="Trong lab ở chế độ DetectionOnly, một bản ghi có luật 949110 nghĩa là gì?"
+	options={["Request đã bị chặn", "Request sẽ bị chặn nếu bật chế độ chặn", "WAF gặp lỗi"]}
+	answer={1}
+	explain="Luật 949110 khớp khi tổng điểm chạm ngưỡng. Ở chế độ này WAF chỉ ghi lại, khách vẫn nhận 200."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/security-configuration-dau-tien/3"
+	question="Một hostname không có cảnh báo nào suốt một tháng. Nên kiểm tra gì trước?"
+	options={["Hạ ngưỡng để có cảnh báo", "Không cần, hostname đó an toàn", "Hostname đó có nằm trong cấu hình không"]}
+	answer={2}
+	explain="Trong lab, blog.shop.test nhận request xấu mà log không có dòng nào, vì chưa target nào khớp nó."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/security-configuration-dau-tien/4"
+	question="Trong lab, target của /api/ và target của cả hostname cùng khớp. Muốn API được chặn thì xếp thế nào?"
+	options={["Target của /api/ đứng sau", "Target của /api/ đứng trước", "Thứ tự nào cũng được"]}
+	answer={0}
+	explain="Target sau ghi đè target trước. Tài liệu của Akamai cũng khuyên đặt tiêu chí cụ thể ở cuối."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/security-configuration-dau-tien/5"
+	question="Vì sao không nên để chế độ ghi nhận mãi mãi?"
+	options={["Vì log sẽ đầy", "Vì tấn công vẫn tới được máy chủ gốc", "Vì khách thật bị chậm"]}
+	answer={1}
+	explain="Ghi nhận giúp bạn biết trước ai sẽ bị chặn nhầm. Nhưng trong thời gian đó, request xấu vẫn đi qua."
+/>
+
+Bạn đã có một cấu hình biết nhìn: đúng hostname, đúng policy, và chưa làm phiền khách nào. Bài 4 sẽ mở từng nhóm tấn công ra xem, và chọn cách cập nhật luật (sắp có).
