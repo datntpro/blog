@@ -918,3 +918,8 @@ summary:focus-visible {
 		)
 		right center / 0.9rem 100% no-repeat scroll;
 }
+
+/* giữ nguyên chữ hoa/thường của tiêu đề khung ghi chú */
+.co-lesson .admonition .admonition-title {
+	text-transform: none;
+}

@@ -33,9 +33,28 @@ test("chỉ bài đã đăng có trang", () => {
 
 test("sitemap có trang khoá học, không có bài nháp; RSS giữ nguyên, không có khoá học", () => {
 	const sitemap = read("sitemap-0.xml");
-	const urls = [...sitemap.matchAll(/<loc>[^<]*(\/courses\/[^<]*)<\/loc>/g)].map((m) => m[1]);
-	assert.equal(urls.length, 2 + published.length);
-	for (const slug of drafts) assert.ok(!sitemap.includes(slug), slug);
+	const paths = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+		(m) => new URL(m[1] ?? "").pathname,
+	);
+	assert.equal(paths.filter((p) => p === "/courses/").length, 1);
+
+	const isDraft = (file: string) => /^draft: true$/m.test(readFileSync(file, "utf8"));
+	for (const entry of readdirSync("content/courses", { withFileTypes: true })) {
+		if (!entry.isDirectory()) continue;
+		const dir = `content/courses/${entry.name}`;
+		const files = readdirSync(dir).filter((f) => /^\d+-.*\.mdx?$/.test(f));
+		// khoá nháp không được dựng ở production
+		const expected = isDraft(`${dir}/index.md`)
+			? []
+			: [
+					`/courses/${entry.name}/`,
+					...files
+						.filter((f) => !isDraft(`${dir}/${f}`))
+						.map((f) => `/courses/${entry.name}/${f.replace(/^\d+-|\.mdx?$/g, "")}/`),
+				];
+		const actual = paths.filter((p) => p.startsWith(`/courses/${entry.name}/`));
+		assert.deepEqual(actual.sort(), expected.sort(), entry.name);
+	}
 	assert.ok(!read("rss.xml").includes("courses/"));
 });
 

@@ -13,6 +13,7 @@ sources:
   - { title: "Akamai: bản Hybrid", url: "https://techdocs.akamai.com/cloud-security/docs/deploy-a-hybrid-solution-for-consistent-web-applications-security-in-all-environments" }
   - { title: "Akamai: Site Shield", url: "https://techdocs.akamai.com/site-shield/docs/welcome-site-shield" }
   - { title: "OWASP CRS: cách chấm điểm", url: "https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/" }
+  - { title: "OWASP CRS v4.25.3: file luật REQUEST-930 (LFI)", url: "https://github.com/coreruleset/coreruleset/blob/v4.25.3/rules/REQUEST-930-APPLICATION-ATTACK-LFI.conf" }
   - { title: "OWASP CRS: mức paranoia", url: "https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/" }
   - { title: "Image Docker của OWASP CRS", url: "https://github.com/coreruleset/modsecurity-crs-docker" }
 ---
@@ -34,12 +35,12 @@ Sao trình duyệt biết đường tới edge? Nhờ DNS, hệ thống đổi t
 
 Chi tiết về hostname, Staging và Production để dành cho bài 2.
 
-## WAF và DDoS chặn ở đâu
+## WAF và chống DDoS chặn ở đâu
 
-Có hai mối lo chính.
+Có hai lớp bảo vệ chính.
 
 - **WAF** (Web Application Firewall) là tường lửa cho ứng dụng web. Nó xét từng request theo luật. Nó tìm dấu hiệu tấn công như SQL injection (chèn câu lệnh vào cơ sở dữ liệu) hay XSS (chèn mã script vào trang). Thấy dấu hiệu thì cảnh báo hoặc chặn.
-- **DDoS** là kiểu tấn công làm website quá tải từ nhiều nguồn. Chống DDoS nhìn vào lượng và nhịp request. Có kiểu gửi dồn dập. Cũng có kiểu cố tình gửi thật chậm để giữ kết nối.
+- **Chống DDoS** là lớp chống quá tải. DDoS là kiểu tấn công làm website quá tải từ nhiều nguồn. Lớp này nhìn vào lượng và nhịp request. Có kiểu tấn công gửi dồn dập. Cũng có kiểu cố tình gửi thật chậm để giữ kết nối.
 
 Sản phẩm của Akamai lo phần này tên là App & API Protector. Bản thường của nó kiểm tra lưu lượng HTTP và HTTPS ngay trên nền tảng edge.
 
@@ -47,7 +48,7 @@ Sản phẩm của Akamai lo phần này tên là App & API Protector. Bản th�
 App & API Protector Hybrid chạy bộ máy kiểm tra trong hạ tầng của khách. Chỉ bảng điều khiển nằm ở Akamai. Khoá này nói về bản thường, trừ khi ghi rõ.
 :::
 
-Edge cũng có giới hạn. WAF và rate limiting (giới hạn số request) ở edge chỉ thấy request đi qua edge. Ai biết IP máy chủ gốc thì có thể gọi thẳng vào để đi vòng. Site Shield của Akamai thu hẹp dải IP được phép gọi tới máy chủ gốc. Nhưng nó không thay cho việc xác thực. Bài 8 sẽ làm phần này.
+Edge cũng có giới hạn. WAF và rate limiting (giới hạn số request) ở edge chỉ thấy request đi qua edge. Ai biết IP máy chủ gốc thì có thể gọi thẳng vào để đi vòng. Site Shield của Akamai cho bạn một danh sách dải IP. Bạn phải tự cấu hình tường lửa của máy chủ gốc để chỉ nhận request từ các dải đó. Cách này không thay cho việc xác thực. Bài 8 sẽ làm phần này.
 
 <Practice kind="local" needs="chỉ chạy ở localhost · cần Docker">
 
@@ -57,7 +58,7 @@ Bạn sẽ dựng hai thứ. Một **WAF** mã nguồn mở, dùng bộ luật O
 
 Nói rõ trước: đây **không phải** bộ luật của Akamai. Lab chỉ giúp bạn thấy cách một WAF hoạt động.
 
-Image của OWASP CRS làm reverse proxy, tức là đứng trước và chuyển tiếp request. Nó chuyển tới địa chỉ ghi trong biến `BACKEND`. Hai image tải về khoảng 48 MB. Lệnh viết cho macOS và Linux, mình đã chạy thử trên máy Mac dùng Apple Silicon.
+Image của OWASP CRS làm reverse proxy, tức là đứng trước và chuyển tiếp request. Nó chuyển tới địa chỉ ghi trong biến `BACKEND`. Hai image tải về khoảng 48 MB. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 29/12/2026 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel.
 
 ### Dựng lab
 
@@ -107,7 +108,7 @@ curl -I 'http://localhost:8080/?file=../../etc/passwd'
 HTTP/1.1 403 Forbidden
 ```
 
-Mình chỉ chép dòng đầu của mỗi kết quả, các dòng sau được lược bớt.
+Ở trên chỉ in dòng đầu của mỗi kết quả, các dòng sau được lược bớt.
 
 `../` nghĩa là đi ngược lên một thư mục. Request này cố đi ngược ra ngoài website để đọc file `/etc/passwd` của máy chủ. WAF trả `403`, tức là từ chối.
 
@@ -133,7 +134,7 @@ Xem log của WAF để biết luật nào đã khớp:
 docker logs lab-waf 2>&1 | grep -o '"ruleId":"[0-9]*"' | sort | uniq -c
 ```
 
-Đây là kết quả của mình sau **hai** request xấu (một `HEAD`, một `GET`):
+Đây là kết quả của lần chạy thử đó, sau **hai** request xấu (một `HEAD`, một `GET`):
 
 ```text wrap
    2 "ruleId":"930100"
@@ -143,7 +144,7 @@ docker logs lab-waf 2>&1 | grep -o '"ruleId":"[0-9]*"' | sort | uniq -c
    2 "ruleId":"949110"
 ```
 
-Cột đầu là số lần xuất hiện. Bạn mới gửi một request xấu (`curl -I` gửi `HEAD`), nên số của bạn sẽ bằng khoảng một nửa.
+Cột đầu là số lần xuất hiện. Khi bạn chỉ gửi một request xấu (`curl -I` gửi `HEAD`), các số lần lượt là 1, 2, 1, 1, 1.
 
 | Luật | Thông điệp trong log |
 | :-- | :-- |
@@ -152,7 +153,14 @@ Cột đầu là số lần xuất hiện. Bạn mới gửi một request xấu
 | 932160 | Remote Command Execution: Unix Shell Code Found |
 | 949110 | Inbound Anomaly Score Exceeded (Total Score: 30) |
 
-CRS chặn theo kiểu chấm điểm. Mỗi luật khớp thì cộng điểm. Tổng điểm đủ ngưỡng thì chặn. Mặc định ngưỡng chiều vào là 5, và phần lớn dấu hiệu tấn công được 5 điểm. Request này được 30 điểm, vượt ngưỡng rất xa. Luật 949110 chính là luật ra quyết định chặn.
+CRS chặn theo kiểu chấm điểm. Điểm được cộng theo từng lần khớp. Ở request này, mỗi lần khớp được 5 điểm.
+
+- 930100 và 930110 thấy `../` ở hai chỗ: trong URL thô và trong tham số `file`. Mỗi luật khớp 2 lần.
+- 930120 và 932160 mỗi luật khớp 1 lần.
+
+Tổng cộng 6 lần khớp, 6 x 5 = 30 điểm. Log thiếu một dòng vì 930100 khớp hai chỗ nhưng chỉ được ghi một lần.
+
+Luật 949110 không cộng điểm. Nó chỉ so tổng điểm với ngưỡng. Ngưỡng chiều vào mặc định là 5, nên request 30 điểm bị chặn.
 
 Bộ luật đang chạy ở **paranoia level 1**. Đây là mức ít báo nhầm nhất. Bài 4 nói kỹ hơn.
 

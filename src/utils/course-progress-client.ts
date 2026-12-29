@@ -81,6 +81,7 @@ function render(root: HTMLElement) {
 		if (sr) sr.textContent = isDone ? " (đã học)" : "";
 	}
 
+	// aria-label của nút cố định trong HTML; trạng thái chỉ báo qua aria-pressed
 	for (const btn of all("[data-done-btn]")) {
 		const isDone = done.includes(btn.dataset.doneBtn ?? "");
 		btn.setAttribute("aria-pressed", String(isDone));
