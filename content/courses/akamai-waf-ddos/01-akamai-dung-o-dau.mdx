@@ -1,0 +1,244 @@
+---
+title: "Akamai đứng ở đâu, và lần chặn đầu tiên"
+description: "Xem request đi đường nào, rồi tự dựng một WAF nhỏ và nhìn nó chặn request xấu."
+order: 1
+lab: "Dựng web mẫu có WAF bằng Docker, thấy request xấu bị chặn"
+draft: false
+publishDate: 2026-12-29
+checkedDate: 2026-12-29
+sources:
+  - { title: "Akamai: request đi qua hai chặng kết nối", url: "https://techdocs.akamai.com/property-mgr/docs/understand-the-request-flow" }
+  - { title: "Akamai: thuật ngữ, CNAME và edge hostname", url: "https://techdocs.akamai.com/property-mgr/docs/key-concepts-terms" }
+  - { title: "Akamai: App & API Protector", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector", note: "bản thường, không phải Hybrid" }
+  - { title: "Akamai: bản Hybrid", url: "https://techdocs.akamai.com/cloud-security/docs/deploy-a-hybrid-solution-for-consistent-web-applications-security-in-all-environments" }
+  - { title: "Akamai: Site Shield", url: "https://techdocs.akamai.com/site-shield/docs/welcome-site-shield" }
+  - { title: "OWASP CRS: cách chấm điểm", url: "https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/" }
+  - { title: "OWASP CRS: mức paranoia", url: "https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/" }
+  - { title: "Image Docker của OWASP CRS", url: "https://github.com/coreruleset/modsecurity-crs-docker" }
+---
+
+## Edge đứng giữa người dùng và máy chủ
+
+Bạn có một website. Khi chưa có CDN, trình duyệt gọi thẳng vào máy chủ của bạn. Trong khoá này, mình gọi máy chủ đó là **máy chủ gốc** (origin).
+
+Khi website đi qua Akamai, đường đi đổi khác. Một request giờ gồm hai chặng:
+
+1. Từ người dùng tới **edge**. Edge là máy chủ của Akamai, đứng trước website của bạn.
+2. Từ edge tới máy chủ gốc.
+
+Sao trình duyệt biết đường tới edge? Nhờ DNS, hệ thống đổi tên miền thành địa chỉ IP. Tên miền của bạn có một bản ghi CNAME, hiểu đơn giản là một tên trỏ sang tên khác. Nó trỏ về **edge hostname**, một tên do Akamai quản lý. Sau đó DNS của Akamai trả về IP của một máy chủ edge phù hợp.
+
+Điểm quan trọng: edge nhận request trước. Vì vậy, đó là chỗ có thể kiểm tra request trước khi nó chạm vào máy chủ của bạn.
+
+<EdgeFlow />
+
+Chi tiết về hostname, Staging và Production để dành cho bài 2.
+
+## WAF và DDoS chặn ở đâu
+
+Có hai mối lo chính.
+
+- **WAF** (Web Application Firewall) là tường lửa cho ứng dụng web. Nó xét từng request theo luật. Nó tìm dấu hiệu tấn công như SQL injection (chèn câu lệnh vào cơ sở dữ liệu) hay XSS (chèn mã script vào trang). Thấy dấu hiệu thì cảnh báo hoặc chặn.
+- **DDoS** là kiểu tấn công làm website quá tải từ nhiều nguồn. Chống DDoS nhìn vào lượng và nhịp request. Có kiểu gửi dồn dập. Cũng có kiểu cố tình gửi thật chậm để giữ kết nối.
+
+Sản phẩm của Akamai lo phần này tên là App & API Protector. Bản thường của nó kiểm tra lưu lượng HTTP và HTTPS ngay trên nền tảng edge.
+
+:::note[Bản Hybrid thì khác]
+App & API Protector Hybrid chạy bộ máy kiểm tra trong hạ tầng của khách. Chỉ bảng điều khiển nằm ở Akamai. Khoá này nói về bản thường, trừ khi ghi rõ.
+:::
+
+Edge cũng có giới hạn. WAF và rate limiting (giới hạn số request) ở edge chỉ thấy request đi qua edge. Ai biết IP máy chủ gốc thì có thể gọi thẳng vào để đi vòng. Site Shield của Akamai thu hẹp dải IP được phép gọi tới máy chủ gốc. Nhưng nó không thay cho việc xác thực. Bài 8 sẽ làm phần này.
+
+<Practice kind="local" needs="chỉ chạy ở localhost · cần Docker">
+
+## Lab trên máy bạn
+
+Bạn sẽ dựng hai thứ. Một **WAF** mã nguồn mở, dùng bộ luật OWASP CRS, đóng vai edge. Một nginx nhỏ đóng vai máy chủ gốc.
+
+Nói rõ trước: đây **không phải** bộ luật của Akamai. Lab chỉ giúp bạn thấy cách một WAF hoạt động.
+
+Image của OWASP CRS làm reverse proxy, tức là đứng trước và chuyển tiếp request. Nó chuyển tới địa chỉ ghi trong biến `BACKEND`. Hai image tải về khoảng 48 MB. Lệnh viết cho macOS và Linux, mình đã chạy thử trên máy Mac dùng Apple Silicon.
+
+### Dựng lab
+
+Tạo một mạng riêng để hai container nói chuyện với nhau:
+
+```bash wrap
+docker network create lab-edge
+```
+
+Chạy web mẫu. Lệnh này không có `-p`, nên web mẫu không mở cổng nào ra máy bạn:
+
+```bash wrap
+docker run -d --name lab-web --network lab-edge nginx:1.30.9-alpine-slim
+```
+
+Chạy WAF đứng trước web mẫu:
+
+```bash wrap
+docker run -d --name lab-waf --network lab-edge \
+-p 127.0.0.1:8080:8080 -e BACKEND=http://lab-web:80 \
+owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+```
+
+Để ý phần `127.0.0.1:`. Nó làm cho cổng 8080 chỉ mở trên máy bạn, máy khác không gọi vào được.
+
+Đợi vài giây. Khi `docker ps` hiện `(healthy)` cạnh `lab-waf` thì làm tiếp.
+
+### Gửi hai request
+
+Trước hết là một request bình thường:
+
+```bash wrap
+curl -I 'http://localhost:8080/'
+```
+
+```text wrap
+HTTP/1.1 200 OK
+```
+
+Giờ thử một request xấu:
+
+```bash wrap
+curl -I 'http://localhost:8080/?file=../../etc/passwd'
+```
+
+```text wrap
+HTTP/1.1 403 Forbidden
+```
+
+Mình chỉ chép dòng đầu của mỗi kết quả, các dòng sau được lược bớt.
+
+`../` nghĩa là đi ngược lên một thư mục. Request này cố đi ngược ra ngoài website để đọc file `/etc/passwd` của máy chủ. WAF trả `403`, tức là từ chối.
+
+### Request xấu có tới máy chủ gốc không?
+
+Đếm số dòng có chữ `passwd` trong log của web mẫu:
+
+```bash wrap
+docker logs lab-web 2>&1 | grep -c passwd
+```
+
+```text wrap
+0
+```
+
+Không có dòng nào. Web mẫu chưa từng nhận request xấu.
+
+### Vì sao WAF chặn
+
+Xem log của WAF để biết luật nào đã khớp:
+
+```bash wrap
+docker logs lab-waf 2>&1 | grep -o '"ruleId":"[0-9]*"' | sort | uniq -c
+```
+
+Đây là kết quả của mình sau **hai** request xấu (một `HEAD`, một `GET`):
+
+```text wrap
+   2 "ruleId":"930100"
+   4 "ruleId":"930110"
+   2 "ruleId":"930120"
+   2 "ruleId":"932160"
+   2 "ruleId":"949110"
+```
+
+Cột đầu là số lần xuất hiện. Bạn mới gửi một request xấu (`curl -I` gửi `HEAD`), nên số của bạn sẽ bằng khoảng một nửa.
+
+| Luật | Thông điệp trong log |
+| :-- | :-- |
+| 930100, 930110 | Path Traversal Attack (/../) or (/.../) |
+| 930120 | OS File Access Attempt |
+| 932160 | Remote Command Execution: Unix Shell Code Found |
+| 949110 | Inbound Anomaly Score Exceeded (Total Score: 30) |
+
+CRS chặn theo kiểu chấm điểm. Mỗi luật khớp thì cộng điểm. Tổng điểm đủ ngưỡng thì chặn. Mặc định ngưỡng chiều vào là 5, và phần lớn dấu hiệu tấn công được 5 điểm. Request này được 30 điểm, vượt ngưỡng rất xa. Luật 949110 chính là luật ra quyết định chặn.
+
+Bộ luật đang chạy ở **paranoia level 1**. Đây là mức ít báo nhầm nhất. Bài 4 nói kỹ hơn.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-web
+docker network rm lab-edge
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+Nếu định học tiếp ngay thì chưa cần xoá image, tức là bỏ qua lệnh cuối.
+
+### Lỗi hay gặp
+
+**`curl: (52) Empty reply from server`**: WAF chưa khởi động xong. Đợi vài giây rồi gọi lại.
+
+**Cổng 8080 bị chiếm**: bạn sẽ thấy một trong hai thông báo sau.
+
+```text wrap
+Bind for 127.0.0.1:8080 failed: port is already allocated
+```
+
+```text wrap
+ports are not available: … bind: address already in use
+```
+
+Container `lab-waf` lúc này vẫn được tạo, ở trạng thái `Created`. Hãy xoá nó rồi chạy lại với cổng 8081:
+
+```bash wrap
+docker rm -f lab-waf
+docker run -d --name lab-waf --network lab-edge \
+-p 127.0.0.1:8081:8080 -e BACKEND=http://lab-web:80 \
+owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+```
+
+Nhớ đổi `8080` thành `8081` trong các lệnh `curl`.
+
+**`Conflict. The container name "/lab-waf" is already in use`**: container cũ vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
+
+**Request thường trả `504`**: web mẫu không chạy. Bật lại bằng `docker start lab-web`.
+
+**Máy Apple Silicon**: cả hai image có sẵn bản arm64. Bạn không cần `--platform` hay Rosetta.
+
+</Practice>
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Phần này chỉ để nhìn, chưa đổi gì.
+
+1. Mở [Control Center](https://control.akamai.com/) và đăng nhập. Đây là trang quản trị của Akamai.
+2. Vào menu **Security > Web app & API protection > Web Security**.
+3. Nếu đã có security configuration (bộ cấu hình bảo mật), xem nó đang bảo vệ hostname nào. Một cấu hình bảo vệ được nhiều hostname. Nhưng tại một thời điểm, mỗi hostname chỉ thuộc một cấu hình đang chạy.
+4. Ghi lại từng nhóm bảo vệ đang để **Alert** (chỉ cảnh báo) hay **Deny** (chặn). Cấu hình tạo bằng trình hướng dẫn bắt đầu ở Alert.
+5. Dừng ở đây, chưa tạo và chưa bật gì. Muốn tạo cấu hình thì phải có sẵn cấu hình phân phối đang chạy, ít nhất trên Staging (môi trường thử). Bài 2 và bài 3 sẽ làm phần này.
+
+Các bước này dành cho App & API Protector bản thường, không áp dụng cho bản Hybrid. Tên menu có thể đổi.
+
+</Practice>
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/akamai-dung-o-dau/1"
+	question="Website đã đi qua Akamai. Request của người dùng tới đâu trước?"
+	options={["Máy chủ gốc", "Edge", "Control Center"]}
+	answer={1}
+	explain="DNS đưa người dùng tới edge. Edge kiểm tra rồi mới gọi máy chủ gốc. Control Center chỉ là nơi bạn cấu hình."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/akamai-dung-o-dau/2"
+	question="Trong lab, vì sao log của lab-web không có request chứa passwd?"
+	options={["WAF đã chặn trước khi chuyển tiếp", "nginx không ghi log lỗi", "curl không gửi request đó"]}
+	answer={0}
+	explain="WAF chấm điểm, thấy vượt ngưỡng nên tự trả 403. Request dừng ở WAF, web mẫu không nhận được gì."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/akamai-dung-o-dau/3"
+	question="Kẻ tấn công biết IP máy chủ gốc và gọi thẳng vào đó. WAF ở edge có chặn được không?"
+	options={["Có, WAF thấy mọi request", "Chỉ chặn được nếu là HTTPS", "Không, request đó không đi qua edge"]}
+	answer={2}
+	explain="Edge chỉ kiểm tra request đi qua nó. Vì vậy phải giới hạn ai được gọi tới máy chủ gốc. Bài 8 làm phần này."
+/>
+
+Vậy là bạn đã thấy một request bị chặn trước khi tới máy chủ gốc. Bài 2 sẽ đưa một hostname qua edge và thử trên Staging trước (sắp có).
