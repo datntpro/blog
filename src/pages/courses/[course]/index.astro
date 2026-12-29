@@ -1,0 +1,142 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import ProgressBar from "@/components/course/ProgressBar.astro";
+import { getCourses, isPublished, lessonSlug, lessonUrl } from "@/data/course";
+import PageLayout from "@/layouts/Base.astro";
+import { courseJsonLd } from "@/utils/course-jsonld";
+import "@/styles/blocks/course.css";
+
+export const getStaticPaths = (async () => {
+	const courses = await getCourses();
+	return courses.map((view) => ({ params: { course: view.slug }, props: { view } }));
+}) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+
+const { view } = Astro.props;
+const { course, slug, lessons, published } = view;
+const { data } = course;
+const first = published[0];
+const refs = published.map((l) => ({
+	order: l.data.order,
+	slug: lessonSlug(l),
+	title: l.data.title,
+	url: lessonUrl(l),
+}));
+
+const meta = {
+	title: data.title,
+	description: data.description,
+	jsonLd: courseJsonLd(view, new URL("/", Astro.site)),
+	ogImage: `/og-course/${slug}.png`,
+};
+---
+
+<PageLayout meta={meta} width="wide">
+	<div data-course={slug} data-lessons={JSON.stringify(refs)} data-total={lessons.length} data-pagefind-body>
+		<nav aria-label="Breadcrumb" class="text-muted mb-4 font-mono text-xs" data-pagefind-ignore>
+			<a class="hover:text-accent-2" href="/courses/">courses</a> / {slug}
+		</nav>
+		<div class="co-top">
+			<div>
+				<h1 class="co-title text-accent-2 text-3xl leading-[1.15] font-extrabold tracking-tight sm:text-[2.5rem]">
+					{data.title}
+				</h1>
+				<p class="text-muted mt-4 text-lg">{data.description}</p>
+				<p class="co-meta mt-4">
+					{data.free && <b>miễn phí ·</b>}
+					<span>{lessons.length} bài ·</span>
+					<span>bài nào cũng có lab</span>
+				</p>
+			</div>
+			<section aria-label="Tiến độ của bạn" class="card p-[1.35rem]" data-pagefind-ignore>
+				<p class="co-meta co-have">đã có {published.length}/{lessons.length} bài</p>
+				<ProgressBar label="tiến độ của bạn" />
+				{
+					first ? (
+						<>
+							<div data-next-block>
+								<p class="text-muted mt-4 text-sm">Bài tiếp theo</p>
+								<p class="text-accent-2 font-semibold" data-next-title>
+									{first.data.order}. {first.data.title}
+								</p>
+							</div>
+							<p class="text-muted mt-4 text-sm" data-progress-note hidden />
+							<a class="btn btn-primary mt-4 w-full" data-next-link href={lessonUrl(first)}>
+								Bắt đầu học
+							</a>
+						</>
+					) : (
+						<p class="text-muted mt-3 text-sm">Bài đầu tiên sắp có</p>
+					)
+				}
+				<div data-progress hidden>
+					<p class="text-muted mt-3 text-[12.5px]">Tiến độ chỉ lưu trong trình duyệt này.</p>
+				</div>
+			</section>
+		</div>
+
+		<div class="co-two">
+			<section class="card">
+				<h2>Khi học đủ {lessons.length} bài, bạn làm được gì</h2>
+				<ul class="co-ticks" role="list">
+					{data.outcomes.map((item) => <li>{item}</li>)}
+				</ul>
+			</section>
+			<section class="card">
+				<h2>Cần biết gì trước</h2>
+				<ul class="co-ticks is-need" role="list">
+					{data.prerequisites.map((item) => <li>{item}</li>)}
+				</ul>
+			</section>
+		</div>
+
+		<section aria-labelledby="ds" class="mt-12">
+			<h2 class="co-h2" id="ds">{lessons.length} bài, mỗi bài một lab</h2>
+			<ol class="card co-line" role="list">
+				{
+					lessons.map((l) => {
+						const n = l.data.order;
+						const open = isPublished(l);
+						return (
+							<li
+								class:list={["co-stop", !open && "is-soon"]}
+								data-lesson={open ? lessonSlug(l) : undefined}
+								data-pagefind-ignore={open ? undefined : ""}
+							>
+								<span aria-hidden="true" class="co-no" data-mark={n}>
+									{n}
+								</span>
+								<div>
+									<h3>
+										<span class="sr-only">Bài {n}: </span>
+										{open ? <a href={lessonUrl(l)}>{l.data.title}</a> : l.data.title}
+									</h3>
+									{open ? <span class="co-st" data-state hidden /> : <small class="mt-1" data-soon>sắp có</small>}
+								</div>
+								<p class="co-lab">
+									<span class="co-tag">Lab</span>
+									<span>{l.data.lab}</span>
+								</p>
+							</li>
+						);
+					})
+				}
+			</ol>
+		</section>
+
+		{
+			data.notice && (
+				<aside class="co-note" data-pagefind-ignore>
+					<b>{data.notice.title}</b> {data.notice.text}
+				</aside>
+			)
+		}
+	</div>
+</PageLayout>
+
+<script>
+	import { initCourseProgress } from "@/utils/course-progress-client";
+
+	initCourseProgress();
+</script>

@@ -1,0 +1,204 @@
+---
+import { render } from "astro:content";
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import Quiz from "@/components/blog/Quiz.astro";
+import EdgeFlow from "@/components/course/EdgeFlow.astro";
+import LessonNav from "@/components/course/LessonNav.astro";
+import Practice from "@/components/course/Practice.astro";
+import ProgressBar from "@/components/course/ProgressBar.astro";
+import FormattedDate from "@/components/FormattedDate.astro";
+import { getCourses, isPublished, lessonSlug, lessonUrl } from "@/data/course";
+import PageLayout from "@/layouts/Base.astro";
+import { lessonJsonLd } from "@/utils/course-jsonld";
+import "@/styles/blocks/course.css";
+
+export const getStaticPaths = (async () => {
+	const courses = await getCourses();
+	return courses.flatMap((view) =>
+		// ở dev dựng cả bài nháp để xem trước bằng URL trực tiếp
+		(import.meta.env.PROD ? view.published : view.lessons).map((lesson) => ({
+			params: { course: view.slug, lesson: lessonSlug(lesson) },
+			props: { view, lesson },
+		})),
+	);
+}) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+
+const { view, lesson } = Astro.props;
+const { course, slug, lessons, published } = view;
+const { Content, headings } = await render(lesson);
+const full = isPublished(lesson) ? lesson : null;
+
+const index = lessons.findIndex((l) => l.id === lesson.id);
+const prev = lessons[index - 1];
+const next = lessons[index + 1];
+const refs = published.map((l) => ({
+	order: l.data.order,
+	slug: lessonSlug(l),
+	title: l.data.title,
+	url: lessonUrl(l),
+}));
+const courseUrl = `/courses/${slug}/`;
+const position = `bài ${lesson.data.order}/${lessons.length}`;
+
+const meta = full
+	? {
+			title: full.data.title,
+			description: full.data.description,
+			articleDate: full.data.publishDate.toISOString(),
+			jsonLd: lessonJsonLd(view, full, new URL("/", Astro.site)),
+			ogImage: `/og-course/${full.id}.png`,
+		}
+	: { title: lesson.data.title };
+---
+
+<PageLayout meta={meta} width="wide">
+	<div class="co-lesson" data-course={slug} data-lessons={JSON.stringify(refs)} data-total={lessons.length}>
+		<aside aria-label="Các bài trong khoá" class="co-side">
+			<div>
+				<p class="eyebrow mb-1.5">khoá học</p>
+				<a class="text-accent-2 mb-4 block leading-snug font-semibold" href={courseUrl}>
+					{course.data.title}
+				</a>
+				<p class="co-meta co-have">đã có {published.length}/{lessons.length} bài</p>
+				<ProgressBar />
+				<div class="mt-4">
+					<LessonNav view={view} current={lesson.id} headings={headings} />
+				</div>
+			</div>
+		</aside>
+
+		<article class="min-w-0 break-words" data-pagefind-body>
+			<nav aria-label="Breadcrumb" class="text-muted mb-4 font-mono text-xs" data-pagefind-ignore>
+				<a class="hover:text-accent-2" href="/courses/">courses</a> /
+				<a class="hover:text-accent-2" href={courseUrl}>{slug}</a> / bài {lesson.data.order}
+			</nav>
+			<h1 class="co-title text-accent-2 text-3xl leading-[1.15] font-extrabold tracking-tight sm:text-[2.5rem]">
+				{lesson.data.title}
+			</h1>
+			{full && <p class="text-muted mt-4 text-lg">{full.data.description}</p>}
+			<div class="border-line mt-6 border-y py-4">
+				<p class="co-meta">
+					<b>{position} ·</b>
+					{
+						full ? (
+							<span>
+								kiểm tra lần cuối <FormattedDate date={full.data.checkedDate} />
+							</span>
+						) : (
+							<span>bản nháp, chỉ thấy ở dev</span>
+						)
+					}
+				</p>
+			</div>
+
+			<details class="card co-pick mt-5" data-pagefind-ignore>
+				<summary>☰ Danh sách bài<span>{position} ▾</span></summary>
+				<div class="co-side">
+					<LessonNav view={view} current={lesson.id} headings={headings} />
+				</div>
+			</details>
+
+			<div class="prose post-body prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-accent-2 mt-8 max-w-none">
+				<Content components={{ EdgeFlow, Practice, Quiz }} />
+			</div>
+
+			{
+				full && (
+					<div class="card co-done" data-done-box data-pagefind-ignore hidden>
+						<div>
+							<b>Xong bài {full.data.order}?</b>
+							<p>Đánh dấu để lần sau học tiếp đúng chỗ.</p>
+						</div>
+						<button aria-label="Đánh dấu đã học" aria-pressed="false" class="btn btn-primary" data-done-btn={lessonSlug(full)} type="button">
+							Đánh dấu đã học
+						</button>
+					</div>
+				)
+			}
+
+			<nav aria-label="Bài trước và bài sau" class="co-pn" data-pagefind-ignore>
+				{
+					!prev ? (
+						<a class="card" href={courseUrl}>
+							<small>← về trang khoá</small>
+							<b>Đây là bài đầu tiên</b>
+						</a>
+					) : isPublished(prev) ? (
+						<a class="card" href={lessonUrl(prev)}>
+							<small>← bài trước</small>
+							<b>
+								{prev.data.order}. {prev.data.title}
+							</b>
+						</a>
+					) : (
+						<div class="card">
+							<small>bài trước · sắp có</small>
+							<b>
+								{prev.data.order}. {prev.data.title}
+							</b>
+						</div>
+					)
+				}
+				{
+					!next ? (
+						<a class="card" href={courseUrl}>
+							<small>về trang khoá →</small>
+							<b>Đây là bài cuối</b>
+						</a>
+					) : isPublished(next) ? (
+						<a class="card" href={lessonUrl(next)}>
+							<small>bài sau →</small>
+							<b>
+								{next.data.order}. {next.data.title}
+							</b>
+						</a>
+					) : (
+						<div class="card">
+							<small>bài sau · sắp có</small>
+							<b>
+								{next.data.order}. {next.data.title}
+							</b>
+						</div>
+					)
+				}
+			</nav>
+
+			{
+				full && (
+					<section class="co-src">
+						<h2>Nguồn</h2>
+						<ul>
+							{full.data.sources.map((s) => (
+								<li>
+									<a href={s.url} rel="noopener">
+										{s.title}
+									</a>
+									{s.note && `: ${s.note}`}
+								</li>
+							))}
+						</ul>
+						<p>
+							Kiểm tra lần cuối: <FormattedDate date={full.data.checkedDate} />
+						</p>
+					</section>
+				)
+			}
+
+			{
+				course.data.notice && (
+					<aside class="co-note" data-pagefind-ignore>
+						<b>{course.data.notice.title}</b> {course.data.notice.text}
+					</aside>
+				)
+			}
+		</article>
+	</div>
+</PageLayout>
+
+<script>
+	import { initCourseProgress } from "@/utils/course-progress-client";
+
+	initCourseProgress();
+</script>

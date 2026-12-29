@@ -49,6 +49,18 @@ const { id, question, options, answer, explain } = Astro.props;
 			💡 {explain}
 		</p>
 	)}
+	{answer !== undefined && (
+		<noscript>
+			<style is:inline>
+				blog-quiz [role="group"] {
+					display: none;
+				}
+			</style>
+			<p class="text-muted text-sm">
+				Cần JavaScript để chọn. Đáp án: {options[answer]}. {explain}
+			</p>
+		</noscript>
+	)}
 </blog-quiz>
 
 <script>

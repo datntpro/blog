@@ -18,17 +18,19 @@ const ogOptions: SatoriOptions = {
 	width: 1200,
 };
 
-export type OgKind = "post" | "note";
+export type OgKind = "post" | "note" | "course";
 
-/** Renders (or reads from cache) the 1200x630 PNG for a post or a note and wraps it in a Response. */
-export async function ogResponse(title: string, pubDate: Date, kind: OgKind) {
-	// notes get their own cache key so a note and a post with the same title/date never collide
-	const cacheTitle = kind === "note" ? `note:${title}` : title;
+/** Renders (or reads from cache) the 1200x630 PNG for a post, note or course page and wraps it in a Response. */
+export async function ogResponse(title: string, pubDate: Date, kind: OgKind, label?: string) {
+	const pill = label ?? (kind === "note" ? "note" : undefined);
+	// notes and courses get their own cache key so equal titles/dates never collide
+	const cacheTitle =
+		kind === "note" ? `note:${title}` : kind === "course" ? `course:${pill}:${title}` : title;
 	let pngBuffer = readCache(cacheTitle, pubDate);
 	if (!pngBuffer) {
 		console.info(`Generating new OG image for ${kind}: ${title}`);
 		const date = getFormattedDate(pubDate, { month: "long", weekday: "long" });
-		const svg = await satori(ogMarkup(title, date, kind === "note"), ogOptions);
+		const svg = await satori(ogMarkup(title, date, pill), ogOptions);
 		pngBuffer = await sharp(Buffer.from(svg)).png().toBuffer();
 		writeToCache(cacheTitle, pubDate, pngBuffer);
 	}

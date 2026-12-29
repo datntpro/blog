@@ -1,0 +1,89 @@
+---
+import CourseCover from "@/components/course/CourseCover.astro";
+import ProgressBar from "@/components/course/ProgressBar.astro";
+import { type CourseView, isPublished, lessonSlug, lessonUrl } from "@/data/course";
+
+interface Props {
+	view: CourseView;
+	/** đúng 1 khoá: thẻ rộng kèm danh sách bài */
+	wide: boolean;
+}
+
+const { view, wide } = Astro.props;
+const { course, slug, lessons, published } = view;
+const first = published[0];
+const href = `/courses/${slug}/`;
+const refs = published.map((l) => ({
+	order: l.data.order,
+	slug: lessonSlug(l),
+	title: l.data.title,
+	url: lessonUrl(l),
+}));
+---
+
+<article
+	class="card co-card flex flex-col"
+	data-course={slug}
+	data-lessons={JSON.stringify(refs)}
+	data-total={lessons.length}
+>
+	<div class:list={[wide ? "co-one" : "flex grow flex-col"]}>
+		<CourseCover view={view} />
+		<div class="co-body grow">
+			<p class="co-meta">
+				{course.data.free && <b>miễn phí ·</b>}
+				<span>{lessons.length} bài ·</span>
+				<span>bài nào cũng có lab</span>
+			</p>
+			<h2><a href={href}>{course.data.title}</a></h2>
+			<p class="d">{course.data.description}</p>
+			<div class="co-foot">
+				<p class="co-meta co-have">đã có {published.length}/{lessons.length} bài</p>
+				<ProgressBar />
+				<p class="text-muted mt-2 text-sm" data-progress-note hidden></p>
+				{
+					first ? (
+						<a class="btn btn-primary" data-next-link href={lessonUrl(first)}>
+							Bắt đầu học
+						</a>
+					) : (
+						<p class="text-muted mt-3 text-sm">Bài đầu tiên sắp có</p>
+					)
+				}
+			</div>
+		</div>
+	</div>
+	{
+		wide && (
+			<ol
+				aria-label={`${lessons.length} bài của khoá`}
+				class="co-list"
+				style={`--rows:${Math.ceil(lessons.length / 2)}`}
+			>
+				{lessons.map((l) => {
+					const n = l.data.order;
+					return isPublished(l) ? (
+						<li data-lesson={lessonSlug(l)}>
+							<a href={lessonUrl(l)}>
+								<i data-mark={n}>{n}</i>
+								<span>
+									{l.data.title}
+									<span class="sr-only" data-sr-state />
+								</span>
+							</a>
+						</li>
+					) : (
+						<li>
+							<span class="co-row is-soon">
+								<i>{n}</i>
+								<span>
+									{l.data.title} <small data-soon>sắp có</small>
+								</span>
+							</span>
+						</li>
+					);
+				})}
+			</ol>
+		)
+	}
+</article>

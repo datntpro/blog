@@ -31,14 +31,14 @@ const isActive = (path: string) =>
 		</a>
 		<nav
 			aria-label="Main"
-			class="bg-global-bg border-line absolute inset-x-0 top-16 hidden flex-col border-b px-4 py-2 font-mono text-sm group-[.menu-open]:flex md:static md:flex md:flex-row md:gap-0.5 md:border-0 md:bg-transparent md:p-0"
+			class="bg-global-bg border-line absolute inset-x-0 top-16 hidden flex-col border-b px-4 py-2 font-mono text-sm group-[.menu-open]:flex md:static md:flex md:flex-row md:gap-0 md:border-0 md:bg-transparent md:p-0 lg:gap-0.5"
 			id="navigation-menu"
 		>
 			{
 				menuLinks.map((link) => (
 					<a
 						aria-current={isActive(link.path) ? "page" : false}
-						class="text-muted hover:text-accent-2 aria-[current=page]:text-accent-2 aria-[current=page]:bg-surface-2 rounded-lg px-3 py-3 md:px-2.5 md:py-1.5 lg:px-3"
+						class="text-muted hover:text-accent-2 aria-[current=page]:text-accent-2 aria-[current=page]:bg-surface-2 rounded-lg px-3 py-3 md:px-2 md:py-1.5 lg:px-3"
 						href={link.path}
 					>
 						{link.title.toLowerCase()}

@@ -1,0 +1,22 @@
+---
+interface Props {
+	label?: string;
+}
+
+const { label = "tiến độ" } = Astro.props;
+---
+
+<div data-progress hidden>
+	<div class="co-prog"><span>{label}</span><b data-progress-count></b></div>
+	<div
+		aria-label="Tiến độ học"
+		aria-valuemax="0"
+		aria-valuemin="0"
+		aria-valuenow="0"
+		class="co-bar"
+		data-progress-bar
+		role="progressbar"
+	>
+		<span style="width:0%"></span>
+	</div>
+</div>

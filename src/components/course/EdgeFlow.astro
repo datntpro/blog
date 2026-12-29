@@ -1,0 +1,23 @@
+---
+// sơ đồ người dùng → edge → máy chủ gốc, bằng HTML và CSS (course.css)
+---
+
+<figure class="card co-dia not-prose">
+<div class="co-flow">
+
+<div class="co-node">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6"/></svg>
+<b>Người dùng</b><small>trình duyệt, app, bot</small></div>
+<div class="co-arr"><span>hợp lệ</span><span class="bad">request xấu</span></div>
+<div class="co-node is-edge">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 3l7.5 2.8v5.4c0 4.6-3 7.900-7.5 9.800-4.5-1.9-7.5-5.200-7.5-9.800V5.8z"/><path d="m8.8 12 2.3 2.3 4.2-4.4"/></svg>
+<b>Edge</b><small>WAF và chống DDoS kiểm tra ở đây</small></div>
+<div class="co-arr"><span>hợp lệ</span><span class="bad stop">✕ dừng ở edge</span></div>
+<div class="co-node">
+<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.500h.01M12 7.5h4M12 16.500h4"/></svg>
+<b>Máy chủ gốc</b><small>website của bạn</small></div>
+</div>
+<figcaption>
+Nét liền là request hợp lệ. Nét đứt là request xấu: edge chặn lại, máy chủ gốc không nhận được.
+</figcaption>
+</figure>

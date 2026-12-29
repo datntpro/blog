@@ -9,7 +9,7 @@
   <img src="docs/images/home-light.webp" alt="Trang chủ Dat's Blog: lời chào, thẻ giới thiệu và số liệu nhanh" width="100%">
 </picture>
 
-Blog cá nhân của Ngô Tiến Đạt, viết bằng tiếng Việt: [blog.datnt.work](https://blog.datnt.work). Nội dung gồm bài viết dài (Blog), ghi chú ngắn (Notes) và trang giới thiệu các dự án (Projects).
+Blog cá nhân của Ngô Tiến Đạt, viết bằng tiếng Việt: [blog.datnt.work](https://blog.datnt.work). Nội dung gồm bài viết dài (Blog), ghi chú ngắn (Notes), khoá học nhiều bài (Courses) và trang giới thiệu các dự án (Projects).
 
 Xây trên [Astro](https://astro.build), fork từ theme [Astro Cactus](https://github.com/chrismwilliams/astro-theme-cactus) và đã chỉnh sửa nhiều.
 
@@ -33,7 +33,8 @@ Xây trên [Astro](https://astro.build), fork từ theme [Astro Cactus](https://
 ## Tính năng
 
 - Bài viết và ghi chú bằng Markdown/MDX, có tag, phân trang, ghim bài nổi bật ở trang chủ
-- Menu: Home, Blog, Notes, Projects, Tags (`src/site.config.ts`)
+- Khoá học nhiều bài tại `/courses/`, tiến độ học lưu trong trình duyệt
+- Menu: Home, Blog, Courses, Notes, Projects, Tags (`src/site.config.ts`)
 - Dark/Light mode, Tailwind v4, tối ưu SEO (sitemap, `robots.txt`, web manifest, structured data)
 - RSS riêng cho bài viết (`/rss.xml`) và ghi chú (`/notes/rss.xml`)
 - Tìm kiếm tĩnh bằng [Pagefind](https://pagefind.app) (chỉ dùng được sau khi build)
@@ -63,6 +64,8 @@ Mở địa chỉ Astro in ra terminal (mặc định `http://localhost:4321`).
 | `pnpm build` | Build site tĩnh vào `./dist/`, sau đó tự chạy `pagefind --site dist` để tạo index tìm kiếm |
 | `pnpm preview` | Xem thử bản build |
 | `pnpm check` | `astro check` và `biome check` |
+| `pnpm test` | Test logic tiến độ khoá học |
+| `pnpm test:dist` | Kiểm tra trang khoá học trong `dist/` (chạy sau `pnpm build`) |
 | `pnpm lint` | `biome check --write` |
 | `pnpm format` | `prettier -w .` |
 
@@ -72,6 +75,7 @@ Biến môi trường tuỳ chọn cho Webmentions: xem `.example.env` (`WEBMENT
 
 ```text
 content/
+  courses/      khoá học, mỗi khoá một thư mục
   posts/        bài viết (.md/.mdx), mỗi bài một thư mục kèm ảnh
   notes/        ghi chú (.md/.mdx)
 docs/CMS.md     tài liệu CMS /admin
@@ -81,7 +85,7 @@ src/
   components/   component Astro
   data/         dữ liệu trang chủ, projects
   layouts/      Base, BlogPost, Admin
-  pages/        route: posts, notes, tags, projects, admin, og-image, rss
+  pages/        route: posts, courses, notes, tags, projects, admin, og-image, rss
   plugins/      plugin Markdown (admonition, thẻ GitHub...)
   site.config.ts  cấu hình site và menu
   content.config.ts  schema frontmatter
@@ -125,9 +129,20 @@ Nội dung ghi chú...
 
 `title` và `publishDate` là bắt buộc; `publishDate` phải đúng định dạng ISO 8601 có múi giờ (như ví dụ trên).
 
+## Thêm khoá học
+
+Tạo thư mục `content/courses/<slug-khoá>/`, không cần sửa code. CMS `/admin` chưa sửa được khoá học, sửa qua git.
+
+- `index.md`: thông tin khoá (`title`, `description`, `publishDate`, `outcomes`, `prerequisites`; tuỳ chọn `cover`, `notice`, `free`, `draft`).
+- `01-<slug-bài>.mdx`, `02-...`: mỗi bài một file. URL bỏ số đầu. `order` phải là dãy 1..n. Bài chưa viết chỉ cần `title`, `order`, `lab`, `draft: true` và hiện chữ "sắp có".
+- Bài đã đăng (`draft: false`) cần thêm `description`, `publishDate`, `checkedDate`, `sources`.
+- Trong bài dùng được `<EdgeFlow />`, `<Practice kind="local|vendor">` và `<Quiz />` mà không cần import.
+
+Đừng đổi slug bài sau khi đăng: tiến độ và quiz của người học lưu theo slug.
+
 ## Deploy
 
-Site build tĩnh ra `./dist` và chạy trên Cloudflare Workers ([`wrangler.json`](wrangler.json): assets từ `./dist`, Worker ở `functions/api/summarize.ts`). Cloudflare tự build lại khi có commit mới trên `main`. Workflow CI (`.github/workflows/ci.yml`) chạy `astro check` và `build` cho push và PR vào `main` (phiên bản pnpm lấy từ `packageManager` trong `package.json`). Cách thiết lập CMS và biến môi trường của Worker nằm trong [docs/CMS.md](docs/CMS.md).
+Site build tĩnh ra `./dist` và chạy trên Cloudflare Workers ([`wrangler.json`](wrangler.json): assets từ `./dist`, Worker ở `functions/api/summarize.ts`). Cloudflare tự build lại khi có commit mới trên `main`. Workflow CI (`.github/workflows/ci.yml`) chạy `astro check`, test và `build` cho push và PR vào `main` (phiên bản pnpm lấy từ `packageManager` trong `package.json`). Cách thiết lập CMS và biến môi trường của Worker nằm trong [docs/CMS.md](docs/CMS.md).
 
 ## Ghi công và giấy phép
 

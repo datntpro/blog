@@ -24,7 +24,7 @@ pagefind-modal-trigger {
 	width: calc(var(--spacing) * 9);
 	height: calc(var(--spacing) * 9);
 
-	@media (min-width: 1024px) {
+	@media (min-width: 1280px) {
 		width: 15rem;
 	}
 }
@@ -42,10 +42,10 @@ pagefind-modal-trigger {
 	cursor: pointer;
 	transition: border-color 150ms;
 
-	@media (min-width: 1024px) {
+	@media (min-width: 1280px) {
 		width: 15rem;
 	}
-	@media (max-width: 1023px) {
+	@media (max-width: 1279px) {
 		width: calc(var(--spacing) * 9);
 		padding: 0;
 		justify-content: center;

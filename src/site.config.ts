@@ -45,6 +45,10 @@ export const menuLinks: { path: string; title: string }[] = [
 		title: "Blog",
 	},
 	{
+		path: "/courses/",
+		title: "Courses",
+	},
+	{
 		path: "/notes/",
 		title: "Notes",
 	},
