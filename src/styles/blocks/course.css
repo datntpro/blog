@@ -898,6 +898,13 @@ summary:focus-visible {
 	white-space: nowrap;
 }
 
+/* màn hẹp: cho cột đầu xuống dòng để bảng nhiều cột không bị khuất */
+@media (max-width: 479px) {
+	.practice-body > .table-wrap td:first-child {
+		white-space: normal;
+	}
+}
+
 /* bảng trong thẻ: phần che bóng cuộn phải cùng màu nền thẻ, không phải nền trang */
 .practice-body > .table-wrap {
 	background:
