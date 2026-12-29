@@ -1,0 +1,33 @@
+---
+import type { CourseView } from "@/data/course";
+
+interface Props {
+	view: CourseView;
+}
+
+const { view } = Astro.props;
+const { cover } = view.course.data;
+---
+
+{
+	cover ? (
+		<div aria-hidden="true" class="co-cover">
+			<p>
+				{cover.line1}
+				<em>{cover.line2}</em>
+			</p>
+			<div>
+				{cover.steps.map((step, i) => (
+					<>
+						{i > 0 && <i>→</i>}
+						<span class={["v", "b", "g"][i]}>{step}</span>
+					</>
+				))}
+			</div>
+		</div>
+	) : (
+		<div aria-hidden="true" class="co-cover is-sample">
+			{view.slug.slice(0, 4).toUpperCase()}
+		</div>
+	)
+}

@@ -5,6 +5,7 @@ import { contactEmail, socialLinks } from "@/data/profile";
 import { siteConfig } from "@/site.config";
 
 interface Props {
+	jsonLd?: Record<string, unknown>[] | undefined;
 	/** set on blog posts to emit a BlogPosting node */
 	post?:
 		| {
@@ -18,7 +19,7 @@ interface Props {
 		| undefined;
 }
 
-const { post } = Astro.props;
+const { jsonLd, post } = Astro.props;
 const site = new URL("/", Astro.site);
 const avatarImg = await getImage({ src: avatar, width: 400, height: 400, format: "jpg" });
 const personId = new URL("/#person", site).href;
@@ -73,6 +74,8 @@ if (post) {
 		],
 	});
 }
+
+graph.push(...(jsonLd ?? []));
 
 const json = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(
 	/</g,

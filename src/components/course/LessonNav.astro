@@ -1,0 +1,52 @@
+---
+import type { MarkdownHeading } from "astro";
+import { type CourseView, isPublished, lessonSlug, lessonUrl } from "@/data/course";
+
+interface Props {
+	view: CourseView;
+	/** id của bài đang đọc */
+	current: string;
+	headings: MarkdownHeading[];
+}
+
+const { view, current, headings } = Astro.props;
+const toc = headings.filter((h) => h.depth === 2);
+---
+
+<ol class="l">
+	{
+		view.lessons.map((l) => {
+			const n = l.data.order;
+			const isCurrent = l.id === current;
+			return (
+				<li data-lesson={isPublished(l) ? lessonSlug(l) : undefined}>
+					{isPublished(l) || isCurrent ? (
+						<a aria-current={isCurrent ? "page" : undefined} href={lessonUrl(l)}>
+							<i data-mark={n}>{n}</i>
+							<span>
+								{l.data.title}
+								<span class="sr-only" data-sr-state />
+							</span>
+						</a>
+					) : (
+						<span class="co-row is-soon">
+							<i>{n}</i>
+							<span>
+								{l.data.title} <small data-soon>sắp có</small>
+							</span>
+						</span>
+					)}
+					{isCurrent && toc.length > 0 && (
+						<ol aria-label="Mục trong bài" class="t">
+							{toc.map((h) => (
+								<li>
+									<a href={`#${h.slug}`}>{h.text}</a>
+								</li>
+							))}
+						</ol>
+					)}
+				</li>
+			);
+		})
+	}
+</ol>

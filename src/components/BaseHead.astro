@@ -7,7 +7,7 @@ import "@/styles/global.css";
 
 type Props = SiteMeta;
 
-const { articleDate, description, ogImage, ogImageMeta, post, title } = Astro.props;
+const { articleDate, description, jsonLd, ogImage, ogImageMeta, post, title } = Astro.props;
 
 // 1200x630 PNG; new filename so Facebook/Zalo do not reuse the cached old portrait card
 const DEFAULT_SOCIAL_IMAGE = "/social-card-1200x630.png";
@@ -92,7 +92,7 @@ const socialImageURL = new URL(ogImage ? ogImage : DEFAULT_SOCIAL_IMAGE, Astro.u
 <meta content={Astro.generator} name="generator" />
 
 {/* Structured data */}
-<StructuredData post={post} />
+<StructuredData jsonLd={jsonLd} post={post} />
 
 {/* Google Analytics 4 */}
 {

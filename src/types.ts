@@ -33,6 +33,8 @@ export interface SiteMeta {
 		  }
 		| undefined;
 	description?: string;
+	/** node JSON-LD thêm vào @graph */
+	jsonLd?: Record<string, unknown>[] | undefined;
 	ogImage?: string | undefined;
 	ogImageMeta?: { alt: string; height: number; width: number } | undefined;
 	title: string;
