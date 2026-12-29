@@ -45,19 +45,19 @@ Sao trình duyệt biết đường tới edge? Nhờ DNS, hệ thống đổi t
 
 Edge không chuyển nguyên kết nối của khách về máy chủ gốc. Nó nhận một kết nối, rồi mở một kết nối khác.
 
-- **Chặng 1**, từ trình duyệt tới edge. Edge đưa ra chứng chỉ TLS cho tên miền của bạn. Phần mã hoá của chặng này kết thúc ở edge.
+- **Chặng 1**, từ trình duyệt tới edge. Edge đưa ra chứng chỉ TLS cho tên miền của bạn. Phần mã hoá của chặng này kết thúc ở edge. TLS là lớp mã hoá của HTTPS.
 - **Chặng 2**, từ edge tới máy chủ gốc. Nếu chặng này dùng HTTPS thì có một lần bắt tay TLS khác. Lần này máy chủ gốc đưa chứng chỉ, còn edge kiểm tra. Chứng chỉ không hợp lệ thì kết nối hỏng.
 
-Nhờ chặng 1 kết thúc ở edge, WAF ở đó mới đọc được nội dung request HTTPS. Một thiết bị chỉ chuyển tiếp gói tin đã mã hoá thì không đọc được URL hay body bên trong.
+Nhờ chặng 1 kết thúc ở edge, WAF ở đó mới đọc được nội dung request HTTPS. Một thiết bị chỉ chuyển tiếp gói tin đã mã hoá thì không đọc được URL hay body (phần dữ liệu gửi kèm request) bên trong.
 
 ### Máy chủ gốc biết IP khách bằng cách nào
 
 Ở chặng 2, bên mở kết nối là edge. Vì vậy máy chủ gốc thấy IP của edge, không thấy IP của khách. IP khách phải đi kèm trong header:
 
-- `X-Forwarded-For`: Akamai tự thêm nếu request chưa có. Các proxy trên đường đi thường sửa header này.
+- `X-Forwarded-For`: Akamai tự thêm nếu request chưa có. Các proxy (máy chuyển tiếp request) trên đường đi thường sửa header này.
 - `True-Client-IP`: chỉ có khi bạn bật tuỳ chọn Send True Client IP Header trong cấu hình phân phối. Bạn đổi được tên header, và chọn được có nhận giá trị do client tự gửi hay không.
 
-Header chỉ là chữ do bên gửi viết ra. Ai gọi thẳng được vào máy chủ gốc thì cũng tự viết được header đó. Vì vậy chỉ nên tin IP trong header khi bạn chắc request đến từ edge. Trong lab bên dưới, bạn sẽ tự giả một IP để thấy điều này.
+Header chỉ là chữ do bên gửi viết ra. Ai gọi thẳng được vào máy chủ gốc thì cũng tự viết được header đó. Vì vậy, trước hết phải chắc request đến từ edge. Như vậy vẫn chưa đủ: khách có thể tự viết sẵn `X-Forwarded-For` trước khi request tới edge, nên địa chỉ đầu danh sách có thể là giả. Trong lab bên dưới, bạn sẽ tự giả một IP theo cách này.
 
 Chi tiết về hostname, Staging và Production để dành cho bài 2.
 
@@ -206,7 +206,7 @@ docker exec lab-waf curl -s -o /dev/null -w '%{http_code}\n' 'http://lab-web/?fi
 200
 ```
 
-Vẫn request xấu đó, lần này máy chủ gốc nhận và trả `200`. Trang mẫu không đọc file nào theo tham số `file`, nên không lộ gì. Nhưng WAF đã không có cơ hội kiểm tra. Đây là lý do phải khoá đường vào máy chủ gốc khi đã đặt WAF ở edge.
+Vẫn request xấu đó, lần này máy chủ gốc nhận và trả `200`. Trang mẫu không đọc file nào theo tham số `file`, nên không lộ gì. Nhưng WAF đã không có cơ hội kiểm tra. Đây là lý do phải khoá đường vào máy chủ gốc khi đã đặt WAF ở edge. Nếu đếm lại chữ `passwd` trong log của `lab-web`, bạn sẽ thấy `1` thay vì `0`.
 
 ### Vì sao WAF chặn
 
@@ -244,7 +244,7 @@ Luật 949110 không cộng điểm. Nó so tổng điểm với ngưỡng, và 
 
 ### Đọc một bản ghi log
 
-Mỗi bản ghi là một dòng JSON. Lệnh sau lấy bản ghi mới nhất và xuống dòng cho dễ đọc. Máy cần có `python3`.
+Mỗi bản ghi là một dòng JSON. Lệnh sau lấy bản ghi mới nhất và xuống dòng cho dễ đọc. Máy cần có `python3`. Không có thì bỏ phần `| python3 -m json.tool`, bản ghi sẽ nằm trên một dòng.
 
 ```bash wrap
 docker logs lab-waf 2>&1 | grep '^{"transaction"' | tail -1 | python3 -m json.tool
@@ -383,6 +383,8 @@ docker run -d --name lab-waf --network lab-edge \
 owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
 ```
 
+Container mới có log mới, các bản ghi trước đó không còn.
+
 Đợi `(healthy)`, rồi chạy lại năm request ở trên:
 
 ```text wrap
@@ -404,6 +406,8 @@ docker logs lab-waf 2>&1 | grep -c '"ruleId":"942100"'
 ```text wrap
 1
 ```
+
+Chạy lại năm request nhiều lần thì số này tăng theo.
 
 Tài liệu của CRS khuyên giữ ngưỡng 5, và chỉ nâng tạm trong lúc tinh chỉnh. Cách sửa đúng là viết ngoại lệ hẹp cho chỗ bị chặn nhầm. Bài 5 đi sâu hơn.
 
@@ -431,7 +435,7 @@ owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
 200
 ```
 
-Đặt ba lần chạy cạnh nhau. Số trong ngoặc là tổng điểm trong log. Request không bị chặn thì log không in tổng điểm.
+Đặt ba lần chạy cạnh nhau. Số trong ngoặc là tổng điểm trong log. Request không bị chặn thì log không in tổng điểm. Xem điểm bằng lệnh `docker logs lab-waf 2>&1 | grep '^{"transaction"' | grep -o 'Total Score: [0-9]*'`.
 
 | Request | Mặc định | Ngưỡng 10 | Paranoia 2 |
 | :-- | :-- | :-- | :-- |
@@ -461,14 +465,14 @@ Nếu định học tiếp ngay thì chưa cần xoá image, tức là bỏ qua 
 
 **`curl: (52) Empty reply from server`**: WAF chưa khởi động xong. Đợi vài giây rồi gọi lại.
 
-**Cổng 8080 bị chiếm**: bạn sẽ thấy một trong hai thông báo sau.
+**Cổng 8080 bị chiếm**: bạn sẽ thấy thông báo có một trong hai đoạn sau, phần mở đầu có thể khác tuỳ hệ điều hành.
 
 ```text wrap
 Bind for 127.0.0.1:8080 failed: port is already allocated
 ```
 
 ```text wrap
-ports are not available: … bind: address already in use
+bind: address already in use
 ```
 
 Container `lab-waf` lúc này vẫn được tạo, ở trạng thái `Created`. Hãy xoá nó rồi chạy lại với cổng 8081:
@@ -502,15 +506,15 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | :-- | :-- | :-- |
 | Vị trí | Reverse proxy, chạy trong Docker | Trên nền tảng edge, trước máy chủ gốc |
 | Cách nhận diện | Theo luật | Theo luật |
-| Gom luật | Theo loại tấn công, mỗi loại một file | Theo attack group |
-| Bạn chỉnh gì | Ngưỡng điểm và paranoia level cho cả bộ luật | Hành động của từng attack group: `alert`, `deny` hoặc `none` |
+| Gom luật | Theo loại tấn công, mỗi loại một file | Theo attack group (nhóm luật cùng loại tấn công) |
+| Bạn chỉnh gì | Ngưỡng điểm và paranoia level cho cả bộ luật | Hành động của từng attack group: `alert`, `deny` hoặc `none`; bản có Advanced Security Management chỉnh được cả từng luật |
 | Body được đọc tới đâu | 128 KB, vượt thì trả `400` | Mặc định 8 KB, có thể đặt 8, 16 hoặc 32 KB |
 
 **Giống về ý tưởng**: đứng trước máy chủ gốc, đọc request theo luật, và tách "phát hiện" khỏi "chặn". Để `alert` trên Akamai và để request dưới ngưỡng trong lab đều cho kết quả là có ghi lại, không chặn.
 
-**Khác về cơ chế**: trong lab, bạn chỉnh một con số cho cả bộ luật. Trên Akamai, bạn chọn hành động theo từng nhóm. Con số 5, con số 30 và paranoia level là của CRS. Đừng mang chúng sang Akamai.
+**Khác về cơ chế**: trong lab, bạn chỉnh một con số cho cả bộ luật. Trên Akamai, bạn chọn hành động theo từng nhóm. Bản có thêm Advanced Security Management còn chỉnh được từng luật. Con số 5, con số 30 và paranoia level là của CRS. Đừng mang chúng sang Akamai.
 
-Hai điều tài liệu mình đọc được chưa trả lời: công thức chấm điểm bên trong Akamai, và phần body vượt giới hạn được xử lý ra sao. Nếu ứng dụng của bạn nhận body lớn, hãy hỏi Akamai câu thứ hai. Akamai cũng ghi rằng chỉ nên đổi giới hạn này trong trường hợp đặc biệt, qua đội phụ trách tài khoản.
+Có hai điều chưa thấy trong các tài liệu công khai dẫn ở cuối bài: công thức chấm điểm bên trong Akamai, và phần body vượt giới hạn được xử lý ra sao. Nếu ứng dụng của bạn nhận body lớn, hãy hỏi Akamai câu thứ hai. Akamai cũng ghi rằng chỉ nên đổi giới hạn này trong trường hợp đặc biệt, qua đội phụ trách tài khoản.
 
 <Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
 
@@ -540,10 +544,10 @@ Các bước này dành cho App & API Protector bản thường, không áp dụ
 
 <Quiz
 	id="courses/akamai-waf-ddos/akamai-dung-o-dau/2"
-	question="Trong lab, vì sao log của lab-web không có request chứa passwd?"
+	question="Trong lab, request xấu gửi qua cổng 8080 bị trả 403. Vì sao log của lab-web không ghi request đó?"
 	options={["WAF đã chặn trước khi chuyển tiếp", "nginx không ghi log lỗi", "curl không gửi request đó"]}
 	answer={0}
-	explain="WAF chấm điểm, thấy vượt ngưỡng nên tự trả 403. Request dừng ở WAF, web mẫu không nhận được gì."
+	explain="WAF chấm điểm, thấy vượt ngưỡng nên tự trả 403, không chuyển tiếp. Dòng có chữ passwd trong log của lab-web, nếu bạn thấy, là từ bước đi vòng qua WAF."
 />
 
 <Quiz
