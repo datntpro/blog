@@ -56,4 +56,54 @@ const tag = defineCollection({
 	}),
 });
 
-export const collections = { post, note, tag };
+const course = defineCollection({
+	// chỉ index.md; bài học dùng mẫu riêng bên dưới, không cần mẫu phủ định
+	loader: glob({ base: "./content/courses", pattern: "*/index.md" }),
+	schema: z.object({
+		title: titleSchema,
+		description: z.string().max(160),
+		draft: z.boolean().default(false),
+		free: z.boolean().default(true),
+		publishDate: z.coerce.date(),
+		updatedDate: z.coerce.date().optional(),
+		/** bìa vẽ bằng HTML; bỏ trống thì hiện nhãn chữ */
+		cover: z
+			.object({ line1: z.string(), line2: z.string(), steps: z.array(z.string()).max(3) })
+			.optional(),
+		outcomes: z.array(z.string()).min(1),
+		prerequisites: z.array(z.string()).min(1),
+		/** ghi chú cuối trang khoá, ví dụ "Khoá không chính thức" */
+		notice: z.object({ title: z.string(), text: z.string() }).optional(),
+	}),
+});
+
+const lessonBase = z.object({
+	title: z.string().max(80),
+	order: z.number().int().min(1),
+	lab: z.string(),
+});
+
+const lesson = defineCollection({
+	loader: glob({
+		base: "./content/courses",
+		// "khoa/01-ten-bai.mdx" -> "khoa/ten-bai"
+		generateId: ({ entry }) => entry.replace(/\.mdx?$/, "").replace(/\/\d+-/, "/"),
+		pattern: "*/[0-9]*-*.{md,mdx}",
+	}),
+	schema: z.discriminatedUnion("draft", [
+		lessonBase.extend({ draft: z.literal(true) }),
+		lessonBase.extend({
+			draft: z.literal(false),
+			description: z.string().max(160),
+			publishDate: z.coerce.date(),
+			updatedDate: z.coerce.date().optional(),
+			/** ngày gần nhất chạy lại lab và mở lại nguồn */
+			checkedDate: z.coerce.date(),
+			sources: z
+				.array(z.object({ title: z.string(), url: z.url(), note: z.string().optional() }))
+				.min(1),
+		}),
+	]),
+});
+
+export const collections = { course, lesson, note, post, tag };
