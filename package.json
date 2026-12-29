@@ -11,6 +11,8 @@
 		"start": "astro dev",
 		"build": "astro build",
 		"postbuild": "pagefind --site dist",
+		"test": "node --test tests/course-progress.test.ts",
+		"test:dist": "node --test tests/courses-dist.test.ts",
 		"preview": "astro preview",
 		"check": "astro check && biome check",
 		"lint": "biome check --write",
