@@ -11,9 +11,13 @@ sources:
   - { title: "Akamai API: hành động của rate policy", url: "https://techdocs.akamai.com/application-security/reference/put-rate-policy-action" }
   - { title: "Akamai API: chống slow POST", url: "https://techdocs.akamai.com/application-security/reference/put-policy-slow-post" }
   - { title: "Akamai API: bật từng lớp bảo vệ", url: "https://techdocs.akamai.com/application-security/reference/put-policy-protections" }
+  - { title: "Akamai: rate limiting và penalty box", url: "https://techdocs.akamai.com/cloud-security/docs/set-protections", note: "bản Hybrid" }
+  - { title: "Akamai Terraform: tuỳ chọn của rate policy", url: "https://techdocs.akamai.com/terraform/docs/rate-policy-options" }
+  - { title: "Akamai Terraform: hành động của rate policy", url: "https://techdocs.akamai.com/terraform/docs/as-rc-rate-policy-action" }
   - { title: "nginx: module limit_req", url: "https://nginx.org/en/docs/http/ngx_http_limit_req_module.html" }
   - { title: "nginx: module limit_conn", url: "https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html" }
-  - { title: "nginx: client_header_timeout và client_body_timeout", url: "https://nginx.org/en/docs/http/ngx_http_core_module.html" }
+  - { title: "nginx: các timeout và lingering_time", url: "https://nginx.org/en/docs/http/ngx_http_core_module.html" }
+  - { title: "nginx: proxy_request_buffering", url: "https://nginx.org/en/docs/http/ngx_http_proxy_module.html" }
 ---
 
 Sáu bài trước xét **từng request**: nội dung có xấu không, người gửi có được vào không. Tấn công DDoS tầng 7 khác ở chỗ từng request có thể hoàn toàn hợp lệ. Ví dụ một lượt tìm kiếm bình thường, lặp lại hàng nghìn lần.
@@ -118,12 +122,12 @@ trang khach 1
 sleep 6
 trang khach 2
 trang vanphong 4
-echo "# máy, tổng, đỉnh trong 5 giây"
+echo "# máy, tổng, đỉnh 5 giây"
 thongke
 ```
 
 ```text wrap
-# máy, tổng, đỉnh trong 5 giây
+# máy, tổng, đỉnh 5 giây
 khach       27   18
 vanphong    36   36
 ```
@@ -161,7 +165,7 @@ sleep 2
 MOC=$(loi | wc -l)
 }
 dem() { sleep 0.5; loi | tail -n +$((MOC+1)) | grep -c "client: $(ip "$1"),"; }
-echo "# burst, rồi số request dính của"
+echo "# burst, số request dính:"
 echo "# khach 18, vanphong 36, bot 100"
 for n in 10 20 40; do
 sed "s/burst=40/burst=$n/" thu.conf > thu-$n.conf
@@ -174,7 +178,7 @@ done
 ```
 
 ```text wrap
-# burst, rồi số request dính của
+# burst, số request dính:
 # khach 18, vanphong 36, bot 100
    10     7    25    89
    20     0    15    79
@@ -362,7 +366,7 @@ nhogiot 5
 
 Năm kết nối chậm, ba được phục vụ, hai bị từ chối và không tới web mẫu. Cái giá và giới hạn:
 
-- Mã 429 được gửi ngay, nhưng log ghi 12 giây. nginx vẫn đọc nốt phần thân bên kia đang gửi rồi mới đóng kết nối. Vậy trần này đỡ cho máy chủ gốc, chưa giải phóng ngay kết nối ở lớp trước.
+- Mã 429 được gửi ngay, nhưng log ghi 12 giây. nginx vẫn đọc và bỏ phần thân bên kia đang gửi, mặc định tối đa 30 giây, rồi mới đóng. Vậy trần này chưa giải phóng ngay kết nối ở WAF. Máy chủ gốc thì vốn không bị kiểu này giữ chỗ: mặc định nginx nhận đủ phần thân rồi mới chuyển tiếp.
 - Số 3 quá thấp cho website thật. Trình duyệt thường tải nhiều thứ song song, và với HTTP/2 nginx tính mỗi request đồng thời là một kết nối.
 - Lại là đếm theo IP, nên văn phòng chung IP cũng dính.
 - nginx chỉ đếm kết nối đã gửi xong header. Kiểu nửa header ở bước trước không bị tính, nên vẫn cần `client_header_timeout`.
@@ -385,9 +389,7 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 ### Lỗi hay gặp
 
-**`Conflict. The container name … is already in use`**: container của bài trước vẫn còn. Chạy lệnh `docker rm -f` ở phần dọn dẹp rồi dựng lại.
-
-**`network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: mạng của bài trước vẫn còn, và nó không kín. Đừng dùng lại. Xoá container và mạng theo phần dọn dẹp, rồi dựng lại từ `docker network create --internal lab-edge`.
+**`Conflict. The container name … is already in use`, `network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: đồ của bài trước vẫn còn, và mạng cũ không kín. Đừng dùng lại. Vẫn ở trong `lab-bai-7`, chạy `docker rm -f lab-proxy lab-waf lab-web lab-khach lab-vanphong lab-bot`, rồi `docker network rm lab-edge`. Container nào không có thì bỏ qua. Sau đó chạy lại khối dựng lab từ dòng `docker network create --internal lab-edge` trở xuống.
 
 **Cổng 8080 bị chiếm**: không ảnh hưởng tới bài này, vì lab không mở cổng nào trên máy bạn. Số `8080` trong các lệnh là cổng bên trong mạng của lab. Nếu Docker vẫn báo lỗi cổng, bạn đang dùng lệnh dựng của bài trước.
 
@@ -408,19 +410,20 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | Trong lab | Trên Akamai |
 | :-- | :-- |
 | `rate` | Ngưỡng trung bình: request mỗi giây, xét trong 2 phút |
-| `burst` | Ngưỡng đỉnh: request mỗi giây, xét trong 5 giây |
+| `burst` | Ngưỡng đỉnh: request mỗi giây, xét trong cửa sổ 1 đến 5 giây |
 | `limit_req_dry_run` | Hành động `alert` |
-| Mã `429` | Hành động `deny` của rate policy |
+| Mã `429`, chỉ từ chối phần vượt | Hành động `deny`, có thể kèm penalty box |
 | Đếm theo IP hoặc cookie | Chọn cách nhận ra khách: IP, IP kèm User-Agent, cookie, header, dấu vân tay TLS |
-| `client_body_timeout`, `limit_conn` | Chống slow POST |
+| `client_body_timeout` | Chống slow POST |
 
 Những chỗ khác với lab:
 
-- **Đơn vị khác nhau.** `burst=40` của nginx là số request dồn được. Ngưỡng của Akamai là số request **mỗi giây**, lấy trung bình trong khoảng thời gian. Đỉnh 36 request trong 5 giây tương ứng khoảng 7 request mỗi giây. Đừng chép số 40 sang.
-- **Nơi đếm khác nhau.** Lab có một máy đếm. Theo tài liệu, rate policy mặc định đếm trên từng edge, và có lựa chọn đếm gộp theo vùng. Khách đi qua nhiều edge có thể gửi nhiều hơn ngưỡng trước khi bị bắt.
+- **Vượt ngưỡng có thể bị phạt thêm thời gian.** Trong lab, nginx chỉ từ chối phần vượt, xô rỉ bớt là khách vào lại được. Tài liệu bản App & API Protector Hybrid thì ghi: nếu hành động là Deny, khách vượt ngưỡng vào **penalty box** 10 phút. Trong 10 phút đó, mọi request của họ khớp rate policy đều bị từ chối, kể cả khi họ đã chậm lại. Đếm theo IP thì một lúc dồn có thể khoá cả văn phòng. Gói khác có thể khác, hãy xác nhận với gói của bạn. Đây không phải penalty box của WAF ở bài 5.
+- **Đơn vị khác nhau.** `burst=40` của nginx là số request dồn được. Ngưỡng của Akamai là số request **mỗi giây**, lấy trung bình trong khoảng thời gian. Với cửa sổ 5 giây, đỉnh 36 request tương ứng khoảng 7 request mỗi giây. Đừng chép số 40 sang.
+- **Nơi đếm khác nhau.** Lab có một máy đếm. Theo tài liệu, rate policy mặc định đếm trên từng edge, và có lựa chọn đếm gộp theo vùng. Tài liệu Terraform ghi: đếm gộp thì dùng được IP, cookie hoặc cả hai, không dùng được IP kèm User-Agent. Khách đi qua nhiều edge có thể gửi nhiều hơn ngưỡng trước khi bị bắt.
 - **Khách chung IP.** Kết hợp IP với User-Agent tách được một phần những người chung IP. Nhưng User-Agent tự khai được, và nhiều máy trong văn phòng có thể dùng trình duyệt giống nhau.
-- **Slow POST đo được tốc độ.** Tài liệu tả hai ngưỡng: thời gian nhận 8 KB đầu của thân request, và tốc độ trung bình tính bằng byte mỗi giây. Ngưỡng tốc độ nhắm đúng kiểu nhỏ giọt mà timeout của lab để lọt. Hành động là `alert` hoặc `abort`.
-- **Từng lớp có công tắc riêng.** Rate control và slow POST được bật riêng trong security policy. Tạo rate policy xong mà chưa đặt hành động cho policy đó thì nó chưa làm gì.
+- **Slow POST đo được tốc độ.** Tài liệu tả hai ngưỡng: thời gian nhận 8 KB đầu của thân request, và tốc độ trung bình tính bằng byte mỗi giây. Ngưỡng tốc độ nhắm đúng kiểu nhỏ giọt mà timeout của lab để lọt. Hành động là `alert` hoặc `abort`. Các trang đã đọc chỉ nói về thân của POST, không nói về header gửi chậm.
+- **Từng lớp có công tắc riêng.** Rate control và slow POST được bật riêng trong security policy. Tạo rate policy xong mà chưa đặt hành động cho policy đó thì nó chưa làm gì. Hành động của IPv4 và IPv6 đặt riêng, hãy kiểm tra cả hai.
 
 <Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
 

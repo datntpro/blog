@@ -12,6 +12,9 @@ sources:
   - { title: "Akamai API: hành động của custom rule", url: "https://techdocs.akamai.com/application-security/reference/put-custom-rule" }
   - { title: "Akamai API: IP/Geo Firewall", url: "https://techdocs.akamai.com/application-security/reference/put-policy-ip-geo-firewall" }
   - { title: "Akamai API: bypass network lists", url: "https://techdocs.akamai.com/application-security/reference/put-bypass-network-lists-per-policy" }
+  - { title: "Akamai Terraform: bypass network lists", url: "https://techdocs.akamai.com/terraform/docs/as-rc-bypass-network-lists", note: "chỉ cho Web Application Protector" }
+  - { title: "Akamai: Block exceptions của IP/Geo Firewall", url: "https://techdocs.akamai.com/cloud-security/docs/set-protections", note: "bản Hybrid" }
+  - { title: "Akamai: App & API Protector, thứ tự xét request", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector" }
   - { title: "Akamai: các loại client list", url: "https://techdocs.akamai.com/terraform/docs/set-up-client-lists" }
   - { title: "Akamai: mục trong client list và ngày hết hạn", url: "https://techdocs.akamai.com/terraform/docs/cl-rc-client-list" }
   - { title: "Akamai: kích hoạt client list", url: "https://techdocs.akamai.com/terraform/docs/cl-rc-activation" }
@@ -152,6 +155,8 @@ thuduong
 
 Bộ đề năm dòng này kiểm tra cả hai phía, như bài 5: chỗ phải chặn và chỗ phải cho qua.
 
+Mẫu này chưa đủ cho mọi máy chủ. Khi chạy thử, `/quan-tri;x=1`, `/quan-tri.`, `/quan-tri%20` và `/quan-tri.php` vẫn nhận `200`. Một số máy chủ ứng dụng bỏ phần sau dấu `;` và vẫn mở trang quản trị. Hãy thử những cách viết mà máy chủ gốc của bạn chấp nhận, và luôn kiểm tra quyền ở chính ứng dụng.
+
 ### Luật theo header: dễ viết, dễ né
 
 Một con bot tự xưng `lay-gia-bot` đang quét giá:
@@ -268,15 +273,15 @@ nginx:1.30.9-alpine-slim
 Thêm lệnh `qua`: gửi request từ một máy khách, nhưng đi qua proxy.
 
 ```bash wrap
-qua() { docker exec "lab-$1" curl -s -o /dev/null -w "%{http_code} $1 qua proxy $2${3:+ *}\n" "${@:3}" "http://lab-proxy$2"; }
+qua() { docker exec "lab-$1" curl -s -o /dev/null -w "%{http_code} proxy $1 $2${3:+ *}\n" "${@:3}" "http://lab-proxy$2"; }
 kichhoat quan-tri.conf
 qua vanphong /quan-tri
 qua khach /quan-tri
 ```
 
 ```text wrap
-403 vanphong qua proxy /quan-tri
-403 khach qua proxy /quan-tri
+403 proxy vanphong /quan-tri
+403 proxy khach /quan-tri
 ```
 
 Văn phòng bị chặn. WAF chỉ thấy một IP cho mọi người: IP của proxy. Cách chữa vội là thêm IP đó vào danh sách:
@@ -290,8 +295,8 @@ qua khach /quan-tri
 ```
 
 ```text wrap
-200 vanphong qua proxy /quan-tri
-200 khach qua proxy /quan-tri
+200 proxy vanphong /quan-tri
+200 proxy khach /quan-tri
 ```
 
 Giờ ai đi qua proxy cũng vào được. Cho một IP dùng chung vào danh sách là cho **mọi người** sau IP đó.
@@ -320,9 +325,9 @@ bonca
 ```
 
 ```text wrap
-200 vanphong qua proxy /quan-tri
-403 khach qua proxy /quan-tri
-403 khach qua proxy /quan-tri *
+200 proxy vanphong /quan-tri
+403 proxy khach /quan-tri
+403 proxy khach /quan-tri *
 403 khach /quan-tri *
 ```
 
@@ -341,9 +346,9 @@ bonca
 ```
 
 ```text wrap
-200 vanphong qua proxy /quan-tri
-403 khach qua proxy /quan-tri
-200 khach qua proxy /quan-tri *
+200 proxy vanphong /quan-tri
+403 proxy khach /quan-tri
+200 proxy khach /quan-tri *
 200 khach /quan-tri *
 ```
 
@@ -425,9 +430,16 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 **Sửa danh sách mà kết quả không đổi**: trong lab, WAF chỉ đọc lại danh sách khi nạp cấu hình. Chạy `danhsach` rồi `kichhoat`.
 
-**Văn phòng bỗng bị chặn sau khi khởi động lại Docker**: IP của container có thể đã đổi. Chạy lại `ip vanphong > van-phong.txt`, `danhsach`, `kichhoat`.
+**`is not running`, mã `000`, hoặc văn phòng bỗng bị chặn sau khi khởi động lại Docker**: container đã dừng, và IP có thể đổi khi chạy lại. Máy khách cũng tự dừng sau 24 giờ. Chạy lần lượt:
 
-**`goi` báo `is not running`**: máy khách tự dừng sau 24 giờ. Chạy `docker start lab-vanphong lab-khach`.
+```bash wrap
+for may in web waf proxy; do
+docker restart lab-$may
+done
+docker restart lab-vanphong lab-khach
+```
+
+Chưa dựng proxy thì bỏ qua lỗi của `lab-proxy`, rồi chạy lại `ip vanphong > van-phong.txt`, `danhsach`, `kichhoat`. Đã dựng proxy thì chạy lại khối tạo `realip.conf` ở mục "Tin đúng người ghi header", vì IP của proxy cũng có thể đổi.
 
 **`command not found` với `goi`, `qua` hoặc `danhsach`**: bạn đã mở terminal mới. Vào lại `lab-bai-6` và tạo lại các lệnh ngắn.
 
@@ -449,12 +461,13 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 
 Những chỗ khác với lab:
 
-- **Luật có thể hết hạn.** Tài liệu API của custom rule có mục thời gian hiệu lực, và ghi rằng mặc định luật hoạt động 30 ngày. Luật hết hạn thì không còn kích hoạt. Hãy mở từng luật xem ngày kết thúc, và đặt lịch nhắc.
+- **Luật có thể hết hạn.** Tài liệu API của custom rule có mục thời gian hiệu lực, và ghi rằng mặc định luật hoạt động 30 ngày. Luật hết hạn thì không còn kích hoạt. Với luật bảo vệ trang quản trị, khi đó lớp chặn này biến mất và trang mở lại cho mọi người. Hãy mở từng luật xem ngày kết thúc, và đặt lịch nhắc.
+- **Các lớp chạy theo thứ tự.** Sơ đồ trong tài liệu App & API Protector xếp: IP, quốc gia, rate control, slow POST, custom rule, rồi mới tới WAF. Lớp nào Deny thì request dừng ở đó.
 - **Danh sách có vòng đời riêng.** Client list có phiên bản và được kích hoạt riêng cho Staging, Production. Mỗi mục có thể có ngày hết hạn, hợp với việc chặn tạm.
 - **Danh sách chứa nhiều thứ hơn IP.** Có loại cho quốc gia, số hiệu mạng (ASN), dấu vân tay TLS và vài loại khác. Mỗi loại có giới hạn số mục riêng.
-- **IP/Geo Firewall có hai chế độ.** Một là chặn những gì bạn liệt kê. Hai là chặn tất cả, trừ những gì được phép. Chế độ hai hợp với website nội bộ. Với website công khai, nó chặn mọi khách chưa có trong danh sách.
+- **IP/Geo Firewall có hai chế độ.** Một là chặn những gì bạn liệt kê. Hai là chặn tất cả, trừ những gì được phép. Chế độ hai hợp với website nội bộ. Với website công khai, nó chặn mọi khách chưa có trong danh sách. Theo tài liệu API, chặn theo IP, quốc gia hay ASN chỉ có Deny, không có Alert để chạy thử. Muốn đo trước, hãy viết custom rule cùng điều kiện ở Alert. Trước khi bật chế độ hai, kiểm tra danh sách được phép có IP của bạn, và thử trên Staging.
 - **Xét `X-Forwarded-For` là một lựa chọn.** Custom rule và rate policy đều có. Các trang đã đọc không nói rõ nó lấy địa chỉ nào trong header. Nếu khách nối thẳng tới edge, hãy dùng IP của kết nối. Nếu có proxy đứng trước edge, hãy thử trên Staging với một header giả trước khi tin.
-- **Có danh sách bỏ qua.** Akamai có thiết lập tên là bypass network lists. Trang API không tả nó bỏ qua tới đâu. Đừng coi nó giống `van-phong.txt` của lab, nơi văn phòng vẫn bị kiểm tra tấn công.
+- **Có hai loại danh sách được tha, đừng lẫn.** Theo tài liệu Terraform cho gói Web Application Protector, IP trong *bypass network lists* được bỏ qua Web Application Firewall. Theo tài liệu bản Hybrid, *Block exceptions* của IP/Geo Firewall chỉ bỏ qua việc chặn theo IP, quốc gia và ASN, các lớp khác vẫn kiểm tra. `van-phong.txt` trong lab gần với loại thứ hai: văn phòng vẫn bị kiểm tra tấn công. Đừng dùng bypass chỉ để cho văn phòng vào trang quản trị.
 
 Ở phía máy chủ gốc, ba điều kiện tin cậy vẫn đúng, chỉ khác là proxy đứng trước giờ là edge của Akamai. Bài 1 đã nói về `True-Client-IP`: nếu dùng header này, hãy tắt tuỳ chọn cho client tự đặt giá trị. Và máy chủ gốc chỉ nên nhận kết nối từ edge, phần đó ở bài 8.
 
