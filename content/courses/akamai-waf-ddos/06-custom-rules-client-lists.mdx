@@ -439,7 +439,7 @@ done
 docker restart lab-vanphong lab-khach
 ```
 
-Chưa dựng proxy thì bỏ qua lỗi của `lab-proxy`, rồi chạy lại `ip vanphong > van-phong.txt`, `danhsach`, `kichhoat`. Đã dựng proxy thì chạy lại khối tạo `realip.conf` ở mục "Tin đúng người ghi header", vì IP của proxy cũng có thể đổi.
+Chưa dựng proxy thì bỏ qua lỗi của `lab-proxy`, rồi chạy lại `ip vanphong > van-phong.txt`, `danhsach van-phong.txt`, và `kichhoat` với file `.conf` bạn đang dùng, ví dụ `kichhoat quan-tri.conf`. Đã dựng proxy thì chạy lại khối tạo `realip.conf` ở mục "Tin đúng người ghi header", vì IP của proxy cũng có thể đổi.
 
 **`command not found` với `goi`, `qua` hoặc `danhsach`**: bạn đã mở terminal mới. Vào lại `lab-bai-6` và tạo lại các lệnh ngắn.
 
