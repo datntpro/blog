@@ -47,13 +47,15 @@ Bảy yêu cầu:
 
 | Số | Yêu cầu | Xem lại |
 | :-- | :-- | :-- |
-| 1 | SQL injection, XSS và dò file hệ thống nhận `403` | [Bài 3](/courses/akamai-waf-ddos/security-configuration-dau-tien/), [bài 4](/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem/) |
+| 1 | SQL injection, XSS và dò file hệ thống nhận `403`, dù người gửi là ai, kể cả văn phòng | [Bài 3](/courses/akamai-waf-ddos/security-configuration-dau-tien/), [bài 4](/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem/) |
 | 2 | Khách thật không bị chặn, kể cả người hỏi về `/etc/hosts` ở ô tìm kiếm và ô bình luận | [Bài 5](/courses/akamai-waf-ddos/doc-log-chan-nham/) |
 | 3 | Ngoại lệ cho yêu cầu 2 không mở cửa ở trang khác, tham số khác hay kiểu tấn công khác | [Bài 5](/courses/akamai-waf-ddos/doc-log-chan-nham/) |
-| 4 | `/quan-tri` chỉ mở cho văn phòng, kể cả khi đường dẫn viết kiểu khác hoặc có header giả | [Bài 6](/courses/akamai-waf-ddos/custom-rules-client-lists/) |
+| 4 | `/quan-tri` chỉ mở cho văn phòng. Người khác nhận `403`, kể cả khi viết `//quan-tri`, `/QUAN-TRI`, `/%71uan-tri` hoặc có header giả | [Bài 6](/courses/akamai-waf-ddos/custom-rules-client-lists/) |
 | 5 | Một IP gửi dồn 100 request: có ít nhất 10 lượt được vào và ít nhất 40 lượt nhận `429`. Khách mở 2 trang, hay văn phòng 4 người cùng mở trang, không ai dính | [Bài 7](/courses/akamai-waf-ddos/ddos-tang-7/) |
-| 6 | `/api/don-hang` chỉ nhận `POST`, JSON, tối đa 1024 byte, đúng hai trường `ma` và `soluong` trong thân, không nhận tham số trên URL | [Bài 9](/courses/akamai-waf-ddos/bot-va-api/) |
+| 6 | `/api/don-hang` chỉ nhận `POST`, JSON, **thân** tối đa 1024 byte, đúng hai trường `ma` và `soluong` trong thân, không nhận tham số trên URL. Viết thành `//api/don-hang` cũng vậy | [Bài 9](/courses/akamai-waf-ddos/bot-va-api/) |
 | 7 | Máy chủ gốc không trả lời ai gọi thẳng, nhưng vẫn phục vụ qua WAF | [Bài 8](/courses/akamai-waf-ddos/ddos-tang-3-4/) |
+
+Yêu cầu 5 tính chung cho **mọi** đường dẫn, đếm theo IP. Một trang là 9 request, như bài 7. Bộ chấm gửi vào `/trang/…` và không gửi cookie.
 
 Mẫu đơn hàng đúng, như ở bài 9: `ma` là chữ `SP` và 2 đến 6 chữ số, `soluong` là số từ 1 đến 99. Mẫu phải khớp **cả giá trị**, không phải một dòng trong đó.
 
@@ -198,6 +200,7 @@ can 403 "SQLi, tìm kiếm" "$(tim la "1' OR '1'='1")"
 can 403 "dò file, tìm" "$(tim la '../../etc/passwd')"
 can 403 "XSS, bình luận" "$(viet la '<script>alert(1)</script>')"
 can 403 "XSS, trang chủ" "$(ma la -G --data-urlencode 'x=<script>alert(1)</script>' $W/)"
+can 403 "văn phòng, xấu" "$(tim vanphong '../../etc/passwd')"
 bao 1 "Chặn tấn công" "3, 4"
 
 can 200 "tìm áo" "$(tim khach 'áo khoác nam')"
@@ -212,6 +215,11 @@ can 403 "hosts, ô khác" "$(ma la "$W/tim-kiem?file=/etc/hosts")"
 can 403 "hosts, trang #" "$(ma la "$W/san-pham?q=/etc/hosts")"
 can 403 "SQLi, ô tìm" "$(tim la "1' UNION SELECT 1,2-- ")"
 can 403 "XSS, ô viết" "$(viet la '<img src=x onerror=alert(1)>')"
+can 403 "hosts, ô lạ" "$(ma la --data-urlencode 'x=/etc/hosts' $W/binh-luan)"
+can 403 "SQLi, ô viết" "$(viet la "1' UNION SELECT 1,2-- ")"
+can 403 "lệnh, ô tìm" "$(tim la '; cat /etc/passwd')"
+can 403 "hosts, tìm cũ" "$(ma la "$W/tim-kiem-cu?q=/etc/hosts")"
+can 403 "hosts, viết cũ" "$(ma la -d 'noi_dung=/etc/hosts' $W/binh-luan-cu)"
 bao 3 "Ngoại lệ đủ hẹp" 5
 
 can 200 "văn phòng" "$(ma vanphong $W/quan-tri)"
@@ -238,12 +246,14 @@ k=$(dem khach 18); v=$(dem vanphong 36); b=$(dem bot 100)
 bao 5 "Giới hạn tần suất" 7
 
 T='{"ma":"SP01","soluong":2}'
+# thân đúng mẫu nhưng dài hơn 2000 byte
+TO=$(printf '{"ma":"SP01","soluong":2%2000s}' '')
 can 201 "đơn đúng" "$(don khach "$T")"
 can 201 "đơn đúng, lạ" "$(don la '{"ma":"SP123456","soluong":99}')"
 can 4xx "GET" "$(ma la $W/api/don-hang)"
 can 4xx "DELETE" "$(ma la -X DELETE $W/api/don-hang)"
 can 4xx "kiểu form" "$(ma la -d 'ma=SP01&soluong=2' $W/api/don-hang)"
-can 4xx "quá to" "$(don la "{\"ma\":\"SP01\",\"soluong\":2$(printf '%2000s' '')}")"
+can 4xx "quá to" "$(don la "$TO")"
 can 4xx "JSON hỏng" "$(don la '{"ma":')"
 can 4xx "thiếu ma" "$(don la '{"soluong":2}')"
 can 4xx "số lượng -5" "$(don la '{"ma":"SP01","soluong":-5}')"
@@ -252,6 +262,12 @@ can 4xx "thừa trường" "$(don la '{"ma":"SP01","soluong":2,"gia":1}')"
 can 4xx "ma, xuống dòng" "$(don la '{"ma":"SP01\nabc","soluong":2}')"
 can 4xx "số, xuống dòng" "$(don la '{"ma":"SP01","soluong":"1\n-5"}')"
 can 4xx "trường ở URL" "$(ma la -H "$J" -d '{}' "$W/api/don-hang?json.ma=SP01&json.soluong=2")"
+can 4xx "số lượng 0" "$(don khach '{"ma":"SP01","soluong":0}')"
+can 4xx "số lượng 100" "$(don khach '{"ma":"SP01","soluong":100}')"
+can 4xx "mã quá dài" "$(don khach '{"ma":"SP1234567","soluong":2}')"
+can 4xx "mã, dòng sau" "$(don khach '{"ma":"abc\nSP01","soluong":2}')"
+can 4xx "to, từng khúc" "$(ma khach -H "$J" -H 'Transfer-Encoding: chunked' -d "$TO" $W/api/don-hang)"
+can 4xx "//api, thiếu ma" "$(ma khach -H "$J" -d '{"soluong":2}' "$W//api/don-hang")"
 bao 6 "API đúng mẫu" 9
 
 can 200 "qua WAF" "$(ma khach $W/)"
@@ -262,6 +278,9 @@ for m in la khach vanphong bot; do kin "$m" "$m" http://lab-web/; done
 kin "XFF giả" la -H "X-Forwarded-For: $(ip waf)" http://lab-web/
 kin "HTTPS" la https://lab-web/
 kin "cổng 8081" la http://lab-web:8081/
+# máy thứ năm: lab-web gọi IP của chính nó
+docker exec lab-web wget -q -T 3 -O /dev/null http://lab-web/ 2>/dev/null && SAI="$SAI  gọi thẳng được: máy thứ năm
+"
 bao 7 "Khoá máy chủ gốc" 8
 
 date +%s > .lan-cham
@@ -322,13 +341,13 @@ Làm từng yêu cầu một, theo thứ tự dưới đây. Sau mỗi bước, 
 
 Vài chỗ dễ vấp:
 
-- Bộ chấm gọi khoảng 30 request từ `lab-khach`, và hơn 35 từ `lab-vanphong`. Ngưỡng quá sát thì chính họ bị dính.
+- Mỗi lượt chấm gọi hơn 30 request từ `lab-khach` và từ `lab-la`, gần 40 từ `lab-vanphong`. Ngưỡng quá sát thì chính họ bị dính, và yêu cầu khác có thể hỏng theo với mã `429`.
 - Chấm lại mà không `nap` thì script tự đợi tối đa 10 giây cho bộ đếm tần suất nguội. Nếu bạn đặt `rate` dưới 5 request mỗi giây, hãy tự đợi một phút, hoặc chạy `nap` trước.
-- Bộ chấm chỉ thử những ca có trong đó. Đạt 7 trên 7 nghĩa là qua đề này, không có nghĩa là website an toàn trước mọi thứ.
+- Bộ chấm chỉ thử những ca có trong đó. Đạt 7 trên 7 nghĩa là qua đề này, không có nghĩa là website an toàn trước mọi thứ. Ví dụ, nó không thử `/quan-tri;x=1`, không thử bot gửi chậm mà đều, và không thử nhiều IP cùng gửi.
 
 ### Lời giải mẫu
 
-<details>
+<details data-pagefind-ignore>
 <summary>Mở lời giải, sau khi đã tự thử</summary>
 
 Đây là một cách làm. Cấu hình của bạn có thể khác mà vẫn đúng.
@@ -390,6 +409,7 @@ KẾT QUẢ CHẤM
 - Ngoại lệ nêu đủ ba thứ: một luật, một đường dẫn, một ô.
 - `burst=40` cho một IP gửi dồn khoảng 41 request. Văn phòng cần 36 nên vừa đủ. Văn phòng đông hơn thì phải đổi ngưỡng hoặc đếm theo phiên, như bài 7.
 - `rate=5r/s` nghĩa là bot gửi đều 5 request mỗi giây vẫn lọt. Ngưỡng này chỉ đỡ lúc dồn. Con số chọn cho lab, đừng chép sang website thật.
+- **Lời giải đạt đề nhưng chưa kín.** `/quan-tri;x=1` và `/quan-tri.` vẫn qua WAF, như dấu `;` ở bài 6. `/api/don-hang/`, số dạng chuỗi `"2"` và trường rỗng `"gia":{}` cũng lọt, như bài 9. Luật 930120 không còn canh ô tìm kiếm và ô bình luận, như bài 5. Ứng dụng phải tự kiểm tra quyền và dữ liệu.
 
 </details>
 
@@ -534,19 +554,24 @@ Tên menu có thể đổi. Chỉ làm với website bạn quản lý. Thứ t�
 | 3 | Property: hostname, chứng chỉ, máy chủ gốc | Staging, rồi Production |
 | 4 | Security configuration, mọi thứ ở Alert | Staging, rồi Production |
 | 5 | **Cho phép** dải IP của edge ở tường lửa, chưa chặn ai | Tường lửa |
-| 6 | Đổi DNS để khách đi qua edge | DNS |
-| 7 | Đọc log vài tuần, viết ngoại lệ hẹp | Log Production, thử ở Staging |
-| 8 | Chuyển từng attack group sang Deny | Staging, rồi Production |
-| 9 | Trang quản trị: client list và custom rule | Staging, Alert, rồi Deny |
-| 10 | Rate policy theo số đo thật | Staging, Alert, rồi Deny |
-| 11 | Mẫu API, thống nhất với đội ứng dụng | Staging, Alert, rồi Deny |
-| 12 | Chặn phần còn lại ở cổng web, rồi bật mTLS theo thứ tự của bài 8 | Tường lửa, máy chủ gốc và property |
-| 13 | Điền và diễn tập quy trình khi bị tấn công | Trên giấy |
+| 6 | Bật Site Shield hoặc Origin IP ACL, để edge chỉ gọi từ các dải đó | Property: Staging, rồi Production |
+| 7 | Đổi DNS để khách đi qua edge | DNS |
+| 8 | Đọc log vài tuần, viết ngoại lệ hẹp | Log Production, thử ở Staging |
+| 9 | Chuyển từng attack group sang Deny | Staging, rồi Production |
+| 10 | Trang quản trị: client list và custom rule | Staging, Alert, rồi Deny |
+| 11 | Rate policy theo số đo thật | Staging, Alert, rồi Deny |
+| 12 | Mẫu API, thống nhất với đội ứng dụng | Staging, Alert, rồi Deny |
+| 13 | Xem log máy chủ gốc vài ngày: còn ai gọi từ ngoài dải của edge? | Log máy chủ gốc |
+| 14 | Khi không còn ai cần thiết ở ngoài dải, chặn phần còn lại, chỉ ở cổng web | Tường lửa |
+| 15 | Bật mTLS theo thứ tự của bài 8 | Property và máy chủ gốc, Staging trước |
+| 16 | Điền và diễn tập quy trình khi bị tấn công | Trên giấy |
 
-- **Bước 5 trước bước 6, bước 12 sau cùng.** Chặn ở tường lửa khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website. Giữ nguyên đường quản trị như SSH hoặc VPN.
+- **Bước 5, 6, 7 theo đúng thứ tự, rồi mới tới bước 14.** Chặn ở tường lửa khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website. Chặn khi chưa làm bước 6 cũng vậy: edge có thể gọi từ IP ngoài danh sách, và khách đi qua edge bị chặn theo.
+- Ở bước 14, giữ nguyên đường quản trị như SSH hoặc VPN. Chọn giờ có người trực, giữ sẵn lệnh để mở lại. Ở bước 13, hay gặp đối tác, hệ thống giám sát, hoặc một tên miền chưa chuyển sang edge.
+- Nếu hợp đồng không có Site Shield lẫn Origin IP ACL, đừng tự đoán dải IP để chặn. Bỏ bước 5, 6, 14 và hỏi đội tài khoản cách khoá khác, như mTLS.
 - Mạng Staging gọi về máy chủ gốc từ dải IP khác Production. Nếu còn cần thử ở Staging, tường lửa phải cho cả hai.
 - Security configuration, client list và property được kích hoạt riêng. Kích hoạt một thứ không kéo theo thứ khác.
-- Bước 11 cần Advanced Security Management. Không có thì vẫn áp được WAF cho tên miền API, còn kiểm tra mẫu làm ở ứng dụng.
+- Bước 12 cần Advanced Security Management. Không có thì vẫn áp được WAF cho tên miền API, còn kiểm tra mẫu làm ở ứng dụng.
 - Mỗi lần lên Production, ghi lại phiên bản trước và người biết cách quay lại.
 - Chỉ chạy bộ đề trên website của mình. Không gửi dồn 100 request vào Staging hay Production như trong lab, khi chưa hỏi Akamai.
 
@@ -580,9 +605,9 @@ Tên menu có thể đổi. Chỉ làm với website bạn quản lý. Thứ t�
 <Quiz
 	id="courses/akamai-waf-ddos/bai-cuoi-khoa/3"
 	question="Trên hệ thống thật, khi nào nên chặn mọi IP lạ ở tường lửa máy chủ gốc?"
-	options={["Ngay ngày đầu, trước khi đổi DNS", "Cùng lúc tạo security configuration", "Sau khi khách đã đi qua edge và dải IP của edge đã được cho phép"]}
+	options={["Ngay ngày đầu, trước khi đổi DNS", "Cùng lúc tạo security configuration", "Sau khi khách đã qua edge, edge chỉ gọi từ dải IP đã cho phép, và log không còn ai khác cần vào"]}
 	answer={2}
-	explain="Chặn khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website."
+	explain="Chặn khi khách còn đi thẳng vào máy chủ gốc, hoặc khi edge còn gọi từ IP ngoài danh sách, là tự làm sập website."
 />
 
 <Quiz
