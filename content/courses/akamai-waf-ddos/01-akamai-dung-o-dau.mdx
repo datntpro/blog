@@ -28,7 +28,7 @@ sources:
 
 ## Edge đứng giữa người dùng và máy chủ
 
-Bạn có một website. Khi chưa có CDN, trình duyệt gọi thẳng vào máy chủ của bạn. Trong khoá này, mình gọi máy chủ đó là **máy chủ gốc** (origin).
+Bạn có một website. Khi chưa có CDN (mạng máy chủ đặt gần người dùng), trình duyệt gọi thẳng vào máy chủ của bạn. Trong khoá này, mình gọi máy chủ đó là **máy chủ gốc** (origin).
 
 Khi website đi qua Akamai, đường đi đổi khác. Một request giờ gồm hai chặng:
 
@@ -435,7 +435,7 @@ owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
 200
 ```
 
-Đặt ba lần chạy cạnh nhau. Số trong ngoặc là tổng điểm trong log. Request không bị chặn thì log không in tổng điểm. Xem điểm bằng lệnh `docker logs lab-waf 2>&1 | grep '^{"transaction"' | grep -o 'Total Score: [0-9]*'`.
+Đặt ba lần chạy cạnh nhau. Số trong ngoặc là tổng điểm trong log. Request chưa chạm ngưỡng thì log không in tổng điểm. Xem điểm bằng lệnh `docker logs lab-waf 2>&1 | grep '^{"transaction"' | grep -o 'Total Score: [0-9]*'`.
 
 | Request | Mặc định | Ngưỡng 10 | Paranoia 2 |
 | :-- | :-- | :-- | :-- |
@@ -488,13 +488,28 @@ Nhớ đổi `8080` thành `8081` trong các lệnh `curl`. Hai lần dựng l�
 
 **`Conflict. The container name "/lab-waf" is already in use`**: container cũ vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
 
+**`network with name lab-edge already exists`**: mạng của bài trước vẫn còn. Xem nó có phải mạng kín không:
+
+```bash wrap
+docker network inspect -f '{{.Internal}}' lab-edge
+```
+
+In `false` thì dùng luôn được. In `true` thì đó là mạng kín của bài 7 đến bài 10, và `curl` từ máy bạn không vào được. Xoá đồ cũ:
+
+```bash wrap
+docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker network rm lab-edge
+```
+
+Container nào không có thì bỏ qua. Rồi làm lại từ đầu mục "Dựng lab".
+
 **Request thường trả `504`**: web mẫu không chạy. Bật lại bằng `docker start lab-web`.
 
 **Máy Apple Silicon**: cả hai image có sẵn bản arm64. Bạn không cần `--platform` hay Rosetta.
 
 **Request `POST` bình thường trả `405`**: không phải do WAF. Trang mẫu của nginx là file tĩnh nên không nhận `POST`.
 
-**Tổng điểm trong log không đổi**: request vừa gửi không bị chặn nên log không in tổng điểm. Con số bạn thấy là của request trước.
+**Tổng điểm trong log không đổi**: request vừa gửi chưa chạm ngưỡng nên log không in tổng điểm. Con số bạn thấy là của request trước.
 
 </Practice>
 

@@ -330,7 +330,20 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 **`Conflict. The container name "/lab-waf" is already in use`**: container của bài 1 vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
 
-**`network with name lab-edge already exists`**: mạng của bài trước vẫn còn. Dùng luôn được, bỏ qua thông báo này.
+**`network with name lab-edge already exists`**: mạng của bài trước vẫn còn. Xem nó có phải mạng kín không:
+
+```bash wrap
+docker network inspect -f '{{.Internal}}' lab-edge
+```
+
+In `false` thì dùng luôn được. In `true` thì đó là mạng kín của bài 7 đến bài 10, và `curl` từ máy bạn không vào được. Xoá đồ cũ:
+
+```bash wrap
+docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker network rm lab-edge
+```
+
+Container nào không có thì bỏ qua. Rồi chạy lại khối dựng lab từ dòng `docker network create` trở xuống.
 
 **`kichhoat` in ra dòng có chữ `emerg`**: file cấu hình sai cú pháp. WAF vẫn chạy bản cũ. Sửa file rồi kích hoạt lại.
 

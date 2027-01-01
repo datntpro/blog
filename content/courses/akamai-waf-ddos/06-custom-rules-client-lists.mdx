@@ -151,7 +151,7 @@ thuduong
 ```
 
 - Các phần `t:` giải mã, gộp dấu gạch thừa, và đổi sang chữ thường.
-- `(/|$)` nghĩa là sau `/quan-tri` phải là dấu gạch hoặc hết đường dẫn. Nhờ vậy trang `/quan-tri-vien`, một bài giới thiệu nghề, không bị chặn oan.
+- `(/|$)` nghĩa là sau `/quan-tri` phải là dấu gạch hoặc hết đường dẫn. Nhờ vậy trang `/quan-tri-vien`, trang giới thiệu đội ngũ, không bị chặn oan.
 
 Bộ đề năm dòng này kiểm tra cả hai phía, như bài 5: chỗ phải chặn và chỗ phải cho qua.
 
@@ -469,7 +469,9 @@ Những chỗ khác với lab:
 - **Xét `X-Forwarded-For` là một lựa chọn.** Custom rule và rate policy đều có. Các trang đã đọc không nói rõ nó lấy địa chỉ nào trong header. Nếu khách nối thẳng tới edge, hãy dùng IP của kết nối. Nếu có proxy đứng trước edge, hãy thử trên Staging với một header giả trước khi tin.
 - **Có hai loại danh sách được tha, đừng lẫn.** Theo tài liệu Terraform cho gói Web Application Protector, IP trong *bypass network lists* được bỏ qua Web Application Firewall. Theo tài liệu bản Hybrid, *Block exceptions* của IP/Geo Firewall chỉ bỏ qua việc chặn theo IP, quốc gia và ASN, các lớp khác vẫn kiểm tra. `van-phong.txt` trong lab gần với loại thứ hai: văn phòng vẫn bị kiểm tra tấn công. Đừng dùng bypass chỉ để cho văn phòng vào trang quản trị.
 
-Ở phía máy chủ gốc, ba điều kiện tin cậy vẫn đúng, chỉ khác là proxy đứng trước giờ là edge của Akamai. Bài 1 đã nói về `True-Client-IP`: nếu dùng header này, hãy tắt tuỳ chọn cho client tự đặt giá trị. Và máy chủ gốc chỉ nên nhận kết nối từ edge, phần đó ở bài 8.
+Ở phía máy chủ gốc, proxy đứng trước giờ là edge của Akamai. Hai điều kiện đầu vẫn đúng: biết chắc kết nối đến từ edge, và bỏ qua header của ai gọi thẳng. Phần khoá máy chủ gốc để chỉ nhận kết nối từ edge nằm ở bài 8.
+
+Điều kiện thứ ba thì **phải thử, đừng suy từ lab**. Tài liệu chỉ nói Akamai thêm `X-Forwarded-For` khi request chưa có, không nói rõ làm gì khi khách đã tự gửi sẵn. Vì vậy, địa chỉ cuối cùng chưa chắc là IP khách. Trên Staging, gửi một request có header giả rồi xem máy chủ gốc nhận được gì. Cách rõ hơn là `True-Client-IP` ở bài 1. Nếu dùng header này, hãy tắt tuỳ chọn cho client tự đặt giá trị, và cũng thử lại bằng một giá trị giả.
 
 <Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
 
