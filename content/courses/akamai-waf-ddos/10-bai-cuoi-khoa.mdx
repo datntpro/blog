@@ -568,7 +568,7 @@ Tên menu có thể đổi. Chỉ làm với website bạn quản lý. Thứ t�
 
 - **Bước 5, 6, 7 theo đúng thứ tự, rồi mới tới bước 14.** Chặn ở tường lửa khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website. Chặn khi chưa làm bước 6 cũng vậy: edge có thể gọi từ IP ngoài danh sách, và khách đi qua edge bị chặn theo.
 - Ở bước 14, giữ nguyên đường quản trị như SSH hoặc VPN. Chọn giờ có người trực, giữ sẵn lệnh để mở lại. Ở bước 13, hay gặp đối tác, hệ thống giám sát, hoặc một tên miền chưa chuyển sang edge.
-- Nếu hợp đồng không có Site Shield lẫn Origin IP ACL, đừng tự đoán dải IP để chặn. Bỏ bước 5, 6, 14 và hỏi đội tài khoản cách khoá khác, như mTLS.
+- Nếu hợp đồng không có Site Shield lẫn Origin IP ACL, đừng tự đoán dải IP để chặn. Bỏ bước 5, 6, 13, 14 và hỏi đội tài khoản cách khoá khác, như mTLS.
 - Mạng Staging gọi về máy chủ gốc từ dải IP khác Production. Nếu còn cần thử ở Staging, tường lửa phải cho cả hai.
 - Security configuration, client list và property được kích hoạt riêng. Kích hoạt một thứ không kéo theo thứ khác.
 - Bước 12 cần Advanced Security Management. Không có thì vẫn áp được WAF cho tên miền API, còn kiểm tra mẫu làm ở ứng dụng.
