@@ -340,7 +340,12 @@ thuthe
 
 Giờ có thẻ lộ cũng chưa đủ, phải đứng đúng chỗ nữa. Mỗi khoá đỡ cho điểm yếu của khoá kia.
 
-Nếu thẻ bị lộ, cấp thẻ mới là chưa đủ. Thẻ cũ vẫn do CA mà máy chủ tin ký, nên còn dùng được tới ngày hết hạn. Hãy đổi edge sang thẻ mới trước, rồi đưa thẻ cũ vào danh sách thu hồi (`ssl_crl` trong nginx), hoặc đổi sang CA mới. Làm ngược thứ tự thì khách thật nhận `400`.
+Nếu thẻ bị lộ, cấp thẻ mới là chưa đủ. Thẻ cũ vẫn do CA mà máy chủ tin ký, nên còn dùng được tới ngày hết hạn. Có hai cách chặn, và thứ tự quan trọng:
+
+- **Thu hồi:** đổi edge sang thẻ mới cùng CA, rồi đưa thẻ cũ vào danh sách thu hồi (`ssl_crl` trong nginx).
+- **Đổi CA:** cho máy chủ gốc tin cả CA cũ lẫn CA mới, đổi edge sang thẻ do CA mới cấp, rồi mới bỏ CA cũ.
+
+Làm sai thứ tự thì khách thật nhận `400`.
 
 ### Cái giá: thẻ hết hạn
 
@@ -439,7 +444,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 
 - **Site Shield** đưa request về máy chủ gốc qua một tập dải IP cho trước. Bạn tự cho phép các dải đó ở tường lửa, rồi vào Control Center xác nhận. Tài liệu cảnh báo: chậm cập nhật thì có thể chạy chậm, hở cửa, thậm chí website ngừng phục vụ.
 - **Stable CIDRs** dùng dải lớn để ít phải cập nhật. Đổi lại, tài liệu nói các dải này dùng chung với nhiều dịch vụ khác, và khuyên kèm xác thực như header ký hoặc mTLS. Đó chính là bước "dải rộng" của lab.
-- **Origin IP ACL** là một danh sách ít dòng và ổn định, dùng với các sản phẩm phân phối như Ion, Dynamic Site Accelerator, API Acceleration. Ít dòng không có nghĩa là hẹp: sáu dải IPv4 công bố ngày 02/01/2027 chứa khoảng 6,4 triệu địa chỉ. Vì vậy cũng cần kèm mTLS hoặc header ký. Trang lưu ý ghi: không dùng cho máy chủ gốc ở Trung Quốc.
+- **Origin IP ACL** là một danh sách ít dòng và ổn định, dùng với các sản phẩm phân phối như Ion, Dynamic Site Accelerator, API Acceleration. Ít dòng không có nghĩa là hẹp: sáu dải IPv4 đang công bố (xem ngày 02/01/2027) chứa khoảng 6,4 triệu địa chỉ. Vì vậy cũng cần kèm mTLS hoặc header ký. Trang lưu ý ghi: không dùng cho máy chủ gốc ở Trung Quốc.
 - Cả hai trang đều ghi rõ: danh sách IP **không thay cho xác thực**.
 - **mTLS từ edge**: chứng chỉ do Akamai ký được tự xoay vòng. Chứng chỉ do bên thứ ba ký thì bạn tự gia hạn. Tài liệu khuyên máy chủ gốc tin theo CA, đừng ghim một chứng chỉ cụ thể, vì lần xoay vòng sau sẽ hỏng.
 - **Tin CA là nhận mọi thẻ CA đó ký.** Trong lab, `goc.crt` là chứng chỉ máy chủ nhưng đem làm thẻ vẫn được nhận. Với chứng chỉ do Akamai ký, CA được tạo riêng cho tài khoản của bạn. Với bên thứ ba, hãy dùng CA riêng. Nếu buộc phải dùng CA công cộng, máy chủ gốc phải kiểm tra thêm tên trong thẻ.

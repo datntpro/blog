@@ -320,7 +320,7 @@ thudon
 
 Hai chi tiết nhỏ giữ cho mẫu kín:
 
-- Mẫu dùng `\A` và `\z`, không dùng `^` và `$`. Ở WAF của lab, `^` và `$` khớp theo **từng dòng**. Giá trị có hai dòng, dòng đầu là `SP01`, sẽ qua mẫu `^SP[0-9]{2,6}$` dù dòng sau ghi gì.
+- Mẫu dùng `\A` và `\z`, không dùng `^` và `$`. Ở WAF của lab, `^` và `$` khớp theo **từng dòng**. Giá trị có hai dòng, dòng đầu là `SP01`, sẽ qua mẫu `^SP[0-9]{2,6}$` dù dòng sau ghi gì. Hai luật `1600` và `1610` vẫn dùng `^` và `$` vì chúng chỉ chọn đường dẫn cần kiểm: khớp rộng hơn thì kiểm nhiều hơn.
 - Luật `1605` từ chối tham số trên URL. `ARGS` gộp cả URL lẫn thân, nên thiếu luật này thì người gửi để `ma` trên URL và bỏ trống thân.
 
 Thử cả hai:
