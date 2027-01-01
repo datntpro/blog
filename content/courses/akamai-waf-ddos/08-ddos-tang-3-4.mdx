@@ -11,6 +11,7 @@ sources:
   - { title: "Akamai: cập nhật tường lửa theo Site Shield", url: "https://techdocs.akamai.com/site-shield/docs/updating-your-firewall-and-acknowledging-address-changes" }
   - { title: "Akamai: Site Shield Stable CIDRs", url: "https://techdocs.akamai.com/site-shield/docs/site-shield-stable-cidrs-overview" }
   - { title: "Akamai: Origin IP ACL", url: "https://techdocs.akamai.com/origin-ip-acl/docs/welcome" }
+  - { title: "Akamai: Origin IP ACL, danh sách dải IP", url: "https://techdocs.akamai.com/origin-ip-acl/docs/update-your-origin-server" }
   - { title: "Akamai: Origin IP ACL, lưu ý và giới hạn", url: "https://techdocs.akamai.com/origin-ip-acl/docs/recommendations-and-caveats" }
   - { title: "Akamai: mTLS từ edge tới máy chủ gốc", url: "https://techdocs.akamai.com/property-mgr/docs/mtls-origin-keystore" }
   - { title: "Akamai: loại chứng chỉ trong mTLS Origin Keystore", url: "https://techdocs.akamai.com/mtls-origin-keystore/docs/key-concepts-and-terms" }
@@ -55,7 +56,9 @@ Khoá này **không** tạo tải tầng 3/4, kể cả trong lab. Nó dễ làm
 
 Khi tên miền trỏ về edge, gói rác nhắm vào tên miền rơi vào mạng của Akamai, không tới máy bạn. Đó là hệ quả của DNS. Nhưng nếu kẻ tấn công biết IP máy chủ gốc, họ bỏ qua tên miền.
 
-IP gốc hay lộ qua bản ghi DNS cũ, tên miền phụ không đi qua edge, email gửi từ chính máy chủ, hoặc trang báo lỗi. Vì vậy hãy coi IP gốc là thứ **có thể bị biết**, và khoá nó lại.
+IP gốc hay lộ qua bản ghi DNS cũ, tên miền phụ không đi qua edge, email gửi từ chính máy chủ, hoặc trang báo lỗi. Chứng chỉ cũng làm lộ: máy chủ gốc đưa chứng chỉ có tên miền của bạn cho bất kỳ ai nối tới cổng 443, và có dịch vụ quét cả Internet để ghi lại. Khoá ở tường lửa chặn được việc quét này, mTLS thì không.
+
+Vì vậy hãy coi IP gốc là thứ **có thể bị biết**, và khoá nó lại.
 
 <Practice kind="local" needs="chạy trong mạng Docker kín · cần Docker">
 
@@ -171,6 +174,13 @@ gui "thẳng, giả XFF" http://lab-web/ -H "X-Forwarded-For: $(ip waf)"
 ```
 
 Người lạ hết đường gọi thẳng. Giả `X-Forwarded-For` cũng vô ích, vì nginx xét IP của kết nối, như ở bài 6.
+
+Khoá này có hai bẫy trong nginx:
+
+- `return` chạy **trước** `allow` và `deny`. Đường dẫn nào trả lời bằng `return` thì vẫn mở cho mọi người. Lab này dùng file tĩnh vì lý do đó.
+- Nếu máy chủ gốc bật realip như ở bài 6, `allow` xét địa chỉ lấy từ header, không còn là IP của kết nối. Khi đó chính edge bị chặn nhầm. Nếu tin header từ mọi nơi, người lạ chỉ cần ghi IP của edge vào header là vào được.
+
+Chặn ở tường lửa thì tránh được cả hai, vì tường lửa chỉ nhìn IP của kết nối.
 
 Nhưng nhìn dòng thứ hai: khách hợp lệ đi qua `lab-waf-2` cũng bị chặn. Đó là điều xảy ra khi **edge dùng IP mới mà danh sách của bạn còn cũ**. Website sập một phần, dù không ai tấn công. Thêm IP mới vào:
 
@@ -330,6 +340,8 @@ thuthe
 
 Giờ có thẻ lộ cũng chưa đủ, phải đứng đúng chỗ nữa. Mỗi khoá đỡ cho điểm yếu của khoá kia.
 
+Nếu thẻ bị lộ, cấp thẻ mới là chưa đủ. Thẻ cũ vẫn do CA mà máy chủ tin ký, nên còn dùng được tới ngày hết hạn. Hãy đổi edge sang thẻ mới trước, rồi đưa thẻ cũ vào danh sách thu hồi (`ssl_crl` trong nginx), hoặc đổi sang CA mới. Làm ngược thứ tự thì khách thật nhận `400`.
+
 ### Cái giá: thẻ hết hạn
 
 ```bash wrap
@@ -371,6 +383,8 @@ docker network rm lab-edge
 cd .. && rm -r lab-bai-8
 ```
 
+Lệnh cuối xoá cả các khoá riêng đã tạo. Đừng dùng lại chúng ở nơi khác.
+
 Bài 9 dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
 
 ```bash wrap
@@ -392,7 +406,7 @@ Container nào không có thì bỏ qua. Rồi chạy lại khối dựng lab t�
 
 **Khối đổi sang HTTPS báo `'docker run' requires at least 1 argument`**: biến `ANH` trống vì bạn đã mở terminal mới. Chạy lại khối "Tạo các lệnh ngắn", rồi dòng `ANH=…` ở đầu khối tạo thẻ, rồi khối đổi sang HTTPS. Thư mục đã có thì bỏ qua thông báo của `mkdir`.
 
-**`qua WAF` in `403` sau khi khởi động lại Docker**: IP của `lab-waf` có thể đã đổi, giống chuyện edge đổi IP. Bật lại theo thứ tự, rồi ghi lại danh sách. Nếu chưa tới phần mTLS, thêm `waf-2` vào sau `waf` ở dòng đầu:
+**`qua WAF` in `403` sau khi khởi động lại Docker**: IP của `lab-waf` có thể đã đổi, giống chuyện edge đổi IP. Bật lại theo thứ tự, rồi ghi lại danh sách. Nếu chưa tới phần mTLS, thêm `waf-2` vào sau `waf` ở dòng đầu, rồi sau cùng chạy `cho waf-2` và chạy lại khối ghi hai IP ở mục "Khoá thứ nhất":
 
 ```bash wrap
 for may in web waf la; do
@@ -419,15 +433,16 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | :-- | :-- |
 | IP của `lab-waf` trong `khoa.inc` | Danh sách của Site Shield hoặc Origin IP ACL, đặt ở tường lửa của bạn |
 | `lab-waf-2` có IP mới | Thông báo đổi dải IP, phải cập nhật tường lửa |
-| Cho phép cả dải rộng | Stable CIDRs: dải lớn, ít đổi |
+| Cho phép cả dải rộng | Stable CIDRs, Origin IP ACL: dải lớn, ít đổi |
 | Thẻ `edge` | Chứng chỉ trong mTLS Origin Keystore |
 | Header có chữ ký | Akamai Signature Header Authentication |
 
 - **Site Shield** đưa request về máy chủ gốc qua một tập dải IP cho trước. Bạn tự cho phép các dải đó ở tường lửa, rồi vào Control Center xác nhận. Tài liệu cảnh báo: chậm cập nhật thì có thể chạy chậm, hở cửa, thậm chí website ngừng phục vụ.
 - **Stable CIDRs** dùng dải lớn để ít phải cập nhật. Đổi lại, tài liệu nói các dải này dùng chung với nhiều dịch vụ khác, và khuyên kèm xác thực như header ký hoặc mTLS. Đó chính là bước "dải rộng" của lab.
-- **Origin IP ACL** là một danh sách nhỏ và ổn định, dùng với các sản phẩm phân phối như Ion, Dynamic Site Accelerator, API Acceleration. Trang lưu ý ghi: không dùng cho máy chủ gốc ở Trung Quốc.
+- **Origin IP ACL** là một danh sách ít dòng và ổn định, dùng với các sản phẩm phân phối như Ion, Dynamic Site Accelerator, API Acceleration. Ít dòng không có nghĩa là hẹp: sáu dải IPv4 công bố ngày 02/01/2027 chứa khoảng 6,4 triệu địa chỉ. Vì vậy cũng cần kèm mTLS hoặc header ký. Trang lưu ý ghi: không dùng cho máy chủ gốc ở Trung Quốc.
 - Cả hai trang đều ghi rõ: danh sách IP **không thay cho xác thực**.
 - **mTLS từ edge**: chứng chỉ do Akamai ký được tự xoay vòng. Chứng chỉ do bên thứ ba ký thì bạn tự gia hạn. Tài liệu khuyên máy chủ gốc tin theo CA, đừng ghim một chứng chỉ cụ thể, vì lần xoay vòng sau sẽ hỏng.
+- **Tin CA là nhận mọi thẻ CA đó ký.** Trong lab, `goc.crt` là chứng chỉ máy chủ nhưng đem làm thẻ vẫn được nhận. Với chứng chỉ do Akamai ký, CA được tạo riêng cho tài khoản của bạn. Với bên thứ ba, hãy dùng CA riêng. Nếu buộc phải dùng CA công cộng, máy chủ gốc phải kiểm tra thêm tên trong thẻ.
 - **Prolexic IP Protect**: DNS trỏ về IP ảo của Akamai. Trung tâm lọc bỏ gói xấu rồi chuyển phần sạch về máy bạn. Nó nhận cả TCP, UDP và vài giao thức khác như ICMP, GRE, nên che được dịch vụ không phải web. **Prolexic Routed** dùng BGP để dẫn lưu lượng, và hầm GRE để trả phần sạch về.
 - **Gói nào**: Prolexic là dịch vụ riêng, không phải một tính năng của App & API Protector. Các trang công khai đã đọc không nói Site Shield có sẵn trong gói nào. Hãy hỏi đội tài khoản.
 
@@ -442,8 +457,14 @@ Tên menu có thể đổi. Làm sai thứ tự là tự chặn website của m�
 3. **Thêm** các dải đó vào tường lửa, chưa chặn gì. Thêm cả dải của mạng Staging nếu bạn cần thử.
 4. Bật tính năng trong cấu hình phân phối, qua Staging rồi Production.
 5. Xem log máy chủ gốc vài ngày. Còn ai gọi từ ngoài các dải đó thì tìm hiểu là ai.
-6. Chặn phần còn lại. Chọn giờ có người trực, giữ sẵn lệnh để mở lại.
-7. Bật mTLS. Tài liệu chỉ cách làm: để **Require client authentication** ở Off, cấu hình máy chủ gốc, rồi mới bật On.
+6. Chặn phần còn lại, **chỉ ở cổng web** 80 và 443. Giữ nguyên đường quản trị như SSH hoặc VPN. Thử mở một phiên quản trị mới trước khi đóng phiên đang dùng. Chọn giờ có người trực, giữ sẵn lệnh để mở lại.
+7. Bật mTLS theo đúng thứ tự sau. Làm mỗi bước ở Staging trước, rồi Production:
+   - Ở edge: chọn chứng chỉ, để **Require client authentication** ở Off, kích hoạt.
+   - Ở máy chủ gốc: hỏi thẻ nhưng chưa bắt buộc. Với nginx là `ssl_verify_client optional`, và ghi `$ssl_client_verify` vào log. Đợi tới khi request từ edge đều ghi `SUCCESS`.
+   - Ở máy chủ gốc: bắt buộc có thẻ.
+   - Ở edge: bật **Require client authentication** sang On.
+
+   Chế độ `optional` chỉ tha cho bên **không** đưa thẻ. Thẻ sai CA hoặc hết hạn vẫn nhận `400`, nên đừng bỏ qua Staging.
 8. Đăng ký nhận thông báo đổi IP, gửi về một hộp thư chung, không phải của một người.
 9. Nếu IP gốc từng lộ, xin IP mới **sau khi** đã khoá xong.
 
@@ -502,12 +523,12 @@ Nhà quản lý DNS:       ____
 | :-- | :-- | :-- |
 | Băng thông gốc kịch trần, edge bình thường | Đánh thẳng IP gốc | Gọi nhà cung cấp mạng hoặc Prolexic. Kiểm tra khoá ở tường lửa |
 | Thiết bị mạng quá tải, băng thông vừa phải | Cạn bảng kết nối | Như trên |
-| Request ở edge tăng vọt, máy chủ gốc chậm | Tầng 7, gửi nhiều | Rate limiting ở bài 7, tăng lưu đệm, custom rule ở bài 6 |
+| Request ở edge tăng vọt, máy chủ gốc chậm | Tầng 7, gửi nhiều | Rate limiting ở bài 7, custom rule ở bài 6, tăng lưu đệm **chỉ cho trang công khai** |
 | Nhiều kết nối, ít request | Gửi chậm | Timeout và slow POST ở bài 7 |
 | Tên miền không phân giải được | DNS | Gọi nhà quản lý DNS |
 | Edge bình thường, chỉ cơ sở dữ liệu chậm | Có thể không phải tấn công | Xem thay đổi gần nhất |
 
-Mỗi lần đổi một thứ, ghi lại, chờ vài phút rồi đo. Lúc gấp, có thể để ngưỡng chặt hơn bình thường và chấp nhận chặn nhầm một phần, nhưng phải ghi để gỡ. Đừng tắt WAF cho "nhẹ". Đừng trỏ DNS thẳng về máy chủ gốc, vì làm vậy là bỏ lớp che.
+Mỗi lần đổi một thứ, ghi lại, chờ vài phút rồi đo. Lúc gấp, có thể để ngưỡng chặt hơn bình thường và chấp nhận chặn nhầm một phần, nhưng phải ghi để gỡ. Đừng lưu đệm trang có nội dung riêng của từng khách, như giỏ hàng hay trang tài khoản, vì khách này có thể thấy trang của khách kia. Đừng tắt WAF cho "nhẹ". Đừng trỏ DNS thẳng về máy chủ gốc, vì làm vậy là bỏ lớp che.
 
 Cứ 15 phút, người ghi chép điền một dòng:
 

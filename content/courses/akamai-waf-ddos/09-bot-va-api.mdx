@@ -47,7 +47,7 @@ Càng xuống dưới càng khó giả, nhưng cũng càng tốn công đo. Khô
 
 Google mô tả hai cách. Cách thứ nhất là so IP với danh sách dải IP Google công bố. Cách thứ hai tra DNS hai chiều:
 
-1. Tra ngược từ IP ra tên. Tên phải thuộc `googlebot.com`, `google.com` hoặc `googleusercontent.com`.
+1. Tra ngược từ IP ra tên. Tên phải **kết thúc** bằng `.googlebot.com`, `.google.com` hoặc `.googleusercontent.com`. Tên như `googlebot.com.example.net` không phải.
 2. Tra xuôi từ tên đó ra IP. Kết quả phải đúng IP ban đầu.
 
 Phải làm cả hai bước. Chủ của một dải IP có thể đặt tên ngược tuỳ ý, nhưng không tạo được bản ghi xuôi trong tên miền của Google.
@@ -282,17 +282,18 @@ cat > api.conf <<'EOF'
 SecRule REQUEST_FILENAME "!@rx ^/api/don-hang$" "id:1600,phase:1,pass,nolog,t:none,t:normalizePath,t:lowercase,skipAfter:HET_API"
 SecRule REQUEST_METHOD "!@streq POST" "id:1601,phase:1,deny,status:405,t:none,log,msg:'sai phuong thuc'"
 SecRule &REQUEST_HEADERS:Content-Type "!@eq 1" "id:1602,phase:1,deny,status:415,t:none,log,msg:'thieu kieu'"
-SecRule REQUEST_HEADERS:Content-Type "!@rx ^application/json(;\s*charset=utf-8)?$" "id:1603,phase:1,deny,status:415,t:none,t:lowercase,log,msg:'sai kieu'"
+SecRule REQUEST_HEADERS:Content-Type "!@rx \Aapplication/json(;\s*charset=utf-8)?\z" "id:1603,phase:1,deny,status:415,t:none,t:lowercase,log,msg:'sai kieu'"
 SecRule REQUEST_HEADERS:Content-Length "@gt 1024" "id:1604,phase:1,deny,status:413,t:none,log,msg:'qua to'"
+SecRule &ARGS_GET "!@eq 0" "id:1605,phase:1,deny,status:400,t:none,log,msg:'tham so o URL'"
 SecMarker HET_API
 SecRule REQUEST_FILENAME "!@rx ^/api/don-hang$" "id:1610,phase:2,pass,nolog,t:none,t:normalizePath,t:lowercase,skipAfter:HET_LUOC_DO"
 SecRule REQBODY_ERROR "!@eq 0" "id:1611,phase:2,deny,status:400,t:none,log,msg:'JSON hong'"
 SecRule REQUEST_BODY_LENGTH "@gt 1024" "id:1612,phase:2,deny,status:413,t:none,log,msg:'qua to'"
-SecRule ARGS_NAMES "!@rx ^json\.(ma|soluong)$" "id:1613,phase:2,deny,status:400,t:none,log,msg:'truong la'"
+SecRule ARGS_NAMES "!@rx \Ajson\.(ma|soluong)\z" "id:1613,phase:2,deny,status:400,t:none,log,msg:'truong la'"
 SecRule &ARGS:json.ma "!@eq 1" "id:1614,phase:2,deny,status:400,t:none,log,msg:'can mot ma'"
 SecRule &ARGS:json.soluong "!@eq 1" "id:1615,phase:2,deny,status:400,t:none,log,msg:'can mot soluong'"
-SecRule ARGS:json.ma "!@rx ^SP[0-9]{2,6}$" "id:1616,phase:2,deny,status:400,t:none,log,msg:'ma sai mau'"
-SecRule ARGS:json.soluong "!@rx ^[1-9][0-9]?$" "id:1617,phase:2,deny,status:400,t:none,log,msg:'soluong sai mau'"
+SecRule ARGS:json.ma "!@rx \ASP[0-9]{2,6}\z" "id:1616,phase:2,deny,status:400,t:none,log,msg:'ma sai mau'"
+SecRule ARGS:json.soluong "!@rx \A[1-9][0-9]?\z" "id:1617,phase:2,deny,status:400,t:none,log,msg:'soluong sai mau'"
 SecMarker HET_LUOC_DO
 EOF
 cat bot.conf api.conf > ca-hai.conf
@@ -313,11 +314,29 @@ thudon
 201 số dạng chuỗi
 ```
 
-- Nhóm `1601` đến `1604` chỉ cần xem header, nên chặn trước khi đọc thân. `405` là sai phương thức, `415` là sai kiểu, `413` là quá to.
+- Nhóm `1601` đến `1605` chỉ cần xem header và địa chỉ, nên chặn trước khi đọc thân. `405` là sai phương thức, `415` là sai kiểu, `413` là quá to.
 - Nhóm `1611` đến `1617` đọc thân và so với mẫu. Thân gửi theo từng khúc không có `Content-Length`, nên kích thước được kiểm lần nữa ở `1612`.
 - Đây là cách làm **chỉ cho thứ đã biết là đúng**. Nó khác CRS, vốn tìm thứ đã biết là xấu.
 
-**Dòng cuối vẫn lọt.** `"2"` là chuỗi, không phải số, nhưng bộ luật này nhìn mọi giá trị như chữ nên không phân biệt được. Kiểm tra kiểu dữ liệu phải làm ở ứng dụng, hoặc ở công cụ đọc được lược đồ JSON đầy đủ.
+Hai chi tiết nhỏ giữ cho mẫu kín:
+
+- Mẫu dùng `\A` và `\z`, không dùng `^` và `$`. Ở WAF của lab, `^` và `$` khớp theo **từng dòng**. Giá trị có hai dòng, dòng đầu là `SP01`, sẽ qua mẫu `^SP[0-9]{2,6}$` dù dòng sau ghi gì.
+- Luật `1605` từ chối tham số trên URL. `ARGS` gộp cả URL lẫn thân, nên thiếu luật này thì người gửi để `ma` trên URL và bỏ trống thân.
+
+Thử cả hai:
+
+```bash wrap
+don "có xuống dòng" -H "$JSON" -d '{"ma":"SP01\nabc","soluong":2}'
+docker exec lab-khach curl -s -o /dev/null -w '%{http_code} tham số ở URL\n' \
+-H "$JSON" -d '{}' 'http://lab-waf:8080/api/don-hang?json.ma=SP01&json.soluong=2'
+```
+
+```text wrap
+400 có xuống dòng
+400 tham số ở URL
+```
+
+**Dòng "số dạng chuỗi" vẫn lọt.** `"2"` là chuỗi, không phải số, nhưng bộ luật này nhìn mọi giá trị như chữ nên không phân biệt được. Trường thừa có giá trị rỗng như `"gia":{}` cũng lọt, vì nó không tạo ra tham số nào để luật nhìn. Kiểm tra kiểu dữ liệu và trường rỗng phải làm ở ứng dụng, hoặc ở công cụ đọc được lược đồ JSON đầy đủ.
 
 Giá phải trả và chỗ hở:
 
@@ -333,7 +352,7 @@ docker exec lab-khach curl -s -o /dev/null -w '%{http_code} thêm dấu /\n' \
 200 thêm dấu /
 ```
 
-Ở lab, máy chủ gốc coi đó là trang khác nên không hại gì. Trên hệ thống thật, hãy liệt kê mọi đường dẫn API và quyết định trước: đường dẫn không có trong danh sách thì cảnh báo hay chặn.
+Ở lab, máy chủ gốc coi đó là trang khác nên không hại gì. `/api/don-hang;x` cũng ra ngoài luật như vậy, giống dấu `;` ở bài 6. Trên hệ thống thật, hãy liệt kê mọi đường dẫn API và quyết định trước: đường dẫn không có trong danh sách thì cho qua hay chặn. Định nghĩa API của Akamai có sẵn lựa chọn này cho đường dẫn chưa khai báo.
 
 ### Đúng mẫu chưa chắc được phép
 
@@ -418,9 +437,9 @@ Container nào không có thì bỏ qua. Rồi chạy lại khối dựng lab t�
 
 **`kichhoat` in dòng có `emerg`**: luật sai cú pháp, WAF giữ cấu hình cũ. Hay gặp nhất là một luật bị ngắt thành hai dòng khi chép. Chép lại cả khối.
 
-**`kichhoat` in `emerg` và nhắc tới `tim-kiem.txt`**: file chưa có trong `lab-waf`, thường vì bạn vừa tạo lại container. Chạy lại khối "Ba luật nhận ra bot" từ đầu.
+**`kichhoat` in `emerg` và nhắc tới `tim-kiem.txt`**: file chưa có trong `lab-waf`, thường vì bạn vừa tạo lại container. Chạy lại khối "Ba luật nhận ra bot" từ đầu. Nếu đã tới phần API, chạy tiếp `cat bot.conf api.conf > ca-hai.conf` rồi `kichhoat ca-hai.conf`.
 
-**`google-that` cũng bị ghi là `googlebot-gia`**: IP của `lab-timkiem` đã đổi, thường do khởi động lại Docker. Chạy lại khối "Ba luật nhận ra bot" để cập nhật danh sách. Log cũ vẫn còn, nên hãy xem dòng mới nhất. Đây cũng là chuyện xảy ra khi danh sách IP thật bị cũ.
+**`google-that` cũng bị ghi là `googlebot-gia`**: IP của `lab-timkiem` đã đổi, thường do khởi động lại Docker. Chạy lại khối "Ba luật nhận ra bot" để cập nhật danh sách. Nếu đã tới phần API, chạy tiếp `cat bot.conf api.conf > ca-hai.conf` rồi `kichhoat ca-hai.conf`. Log cũ vẫn còn, nên hãy xem dòng mới nhất. Đây cũng là chuyện xảy ra khi danh sách IP thật bị cũ.
 
 **In `000` hoặc `502`**: thường vì máy chủ gốc đang tắt. Chạy `docker start lab-web`, rồi `docker restart lab-waf` và `cho`.
 
@@ -446,6 +465,7 @@ Tính năng nào ở gói nào, theo các trang đã đọc:
 | Cần gì | Sản phẩm |
 | :-- | :-- |
 | Xem và xử lý bot ở mức cơ bản | App & API Protector |
+| Nhóm bot tự đặt, phát hiện transparent và active | Bot Manager. Trang đã đọc không nói gói cơ bản có phần nào |
 | Điểm bot, phát hiện theo hành vi cho trang đăng nhập, thanh toán, API | Bot Manager Premier, mua thêm hoặc mua riêng |
 | Chống sao chép nội dung hàng loạt | Content Protector |
 | Áp WAF cho tên miền API | App & API Protector |
@@ -456,7 +476,7 @@ Khác với lab:
 
 - **Điểm bot** là số từ 0 đến 100, càng cao càng giống bot. Bạn chia thành các mức phản ứng. Lab chỉ có khớp hoặc không. Tài liệu Bot Manager Premier khuyên bắt đầu bằng theo dõi vài tuần.
 - **Ràng buộc API** khai báo bằng định nghĩa API, không viết từng luật. Có giới hạn kích thước thân, độ sâu, độ dài chuỗi, khoảng giá trị số. Hành động là cảnh báo, chặn, hoặc không làm gì.
-- **API Discovery** gợi ý các API thấy trong một mẫu lưu lượng. Mẫu không phải toàn bộ, nên đừng coi đó là danh sách đầy đủ.
+- **API Discovery** dành cho App & API Protector kèm Advanced Security Management, hoặc khách hàng API Gateway. Nó gợi ý các API thấy trong một mẫu lưu lượng. Mẫu không phải toàn bộ, nên đừng coi đó là danh sách đầy đủ.
 
 <Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
 
