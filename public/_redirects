@@ -1,0 +1,25 @@
+# Khoá học đã chuyển sang pioneer.io.vn. Mỗi URL hai dạng (có và không có / cuối), chuyển một bước.
+/courses https://pioneer.io.vn/ 301
+/courses/ https://pioneer.io.vn/ 301
+/courses/akamai-waf-ddos https://pioneer.io.vn/courses/akamai-waf-ddos/ 301
+/courses/akamai-waf-ddos/ https://pioneer.io.vn/courses/akamai-waf-ddos/ 301
+/courses/akamai-waf-ddos/akamai-dung-o-dau https://pioneer.io.vn/courses/akamai-waf-ddos/akamai-dung-o-dau/ 301
+/courses/akamai-waf-ddos/akamai-dung-o-dau/ https://pioneer.io.vn/courses/akamai-waf-ddos/akamai-dung-o-dau/ 301
+/courses/akamai-waf-ddos/hostname-staging-production https://pioneer.io.vn/courses/akamai-waf-ddos/hostname-staging-production/ 301
+/courses/akamai-waf-ddos/hostname-staging-production/ https://pioneer.io.vn/courses/akamai-waf-ddos/hostname-staging-production/ 301
+/courses/akamai-waf-ddos/security-configuration-dau-tien https://pioneer.io.vn/courses/akamai-waf-ddos/security-configuration-dau-tien/ 301
+/courses/akamai-waf-ddos/security-configuration-dau-tien/ https://pioneer.io.vn/courses/akamai-waf-ddos/security-configuration-dau-tien/ 301
+/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem https://pioneer.io.vn/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem/ 301
+/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem/ https://pioneer.io.vn/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem/ 301
+/courses/akamai-waf-ddos/doc-log-chan-nham https://pioneer.io.vn/courses/akamai-waf-ddos/doc-log-chan-nham/ 301
+/courses/akamai-waf-ddos/doc-log-chan-nham/ https://pioneer.io.vn/courses/akamai-waf-ddos/doc-log-chan-nham/ 301
+/courses/akamai-waf-ddos/custom-rules-client-lists https://pioneer.io.vn/courses/akamai-waf-ddos/custom-rules-client-lists/ 301
+/courses/akamai-waf-ddos/custom-rules-client-lists/ https://pioneer.io.vn/courses/akamai-waf-ddos/custom-rules-client-lists/ 301
+/courses/akamai-waf-ddos/ddos-tang-7 https://pioneer.io.vn/courses/akamai-waf-ddos/ddos-tang-7/ 301
+/courses/akamai-waf-ddos/ddos-tang-7/ https://pioneer.io.vn/courses/akamai-waf-ddos/ddos-tang-7/ 301
+/courses/akamai-waf-ddos/ddos-tang-3-4 https://pioneer.io.vn/courses/akamai-waf-ddos/ddos-tang-3-4/ 301
+/courses/akamai-waf-ddos/ddos-tang-3-4/ https://pioneer.io.vn/courses/akamai-waf-ddos/ddos-tang-3-4/ 301
+/courses/akamai-waf-ddos/bot-va-api https://pioneer.io.vn/courses/akamai-waf-ddos/bot-va-api/ 301
+/courses/akamai-waf-ddos/bot-va-api/ https://pioneer.io.vn/courses/akamai-waf-ddos/bot-va-api/ 301
+/courses/akamai-waf-ddos/bai-cuoi-khoa https://pioneer.io.vn/courses/akamai-waf-ddos/bai-cuoi-khoa/ 301
+/courses/akamai-waf-ddos/bai-cuoi-khoa/ https://pioneer.io.vn/courses/akamai-waf-ddos/bai-cuoi-khoa/ 301

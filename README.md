@@ -9,7 +9,7 @@
   <img src="docs/images/home-light.webp" alt="Trang chủ Dat's Blog: lời chào, thẻ giới thiệu và số liệu nhanh" width="100%">
 </picture>
 
-Blog cá nhân của Ngô Tiến Đạt, viết bằng tiếng Việt: [blog.datnt.work](https://blog.datnt.work). Nội dung gồm bài viết dài (Blog), ghi chú ngắn (Notes), khoá học nhiều bài (Courses) và trang giới thiệu các dự án (Projects).
+Blog cá nhân của Ngô Tiến Đạt, viết bằng tiếng Việt: [blog.datnt.work](https://blog.datnt.work). Nội dung gồm bài viết dài (Blog), ghi chú ngắn (Notes), menu Courses dẫn sang khoá học ở [pioneer.io.vn](https://pioneer.io.vn/), và trang giới thiệu các dự án (Projects).
 
 Xây trên [Astro](https://astro.build), fork từ theme [Astro Cactus](https://github.com/chrismwilliams/astro-theme-cactus) và đã chỉnh sửa nhiều.
 
@@ -33,7 +33,7 @@ Xây trên [Astro](https://astro.build), fork từ theme [Astro Cactus](https://
 ## Tính năng
 
 - Bài viết và ghi chú bằng Markdown/MDX, có tag, phân trang, ghim bài nổi bật ở trang chủ
-- Khoá học nhiều bài tại `/courses/`, tiến độ học lưu trong trình duyệt
+- Khoá học đã chuyển sang [pioneer.io.vn](https://pioneer.io.vn/); URL `/courses/...` cũ chuyển hướng 301 (`public/_redirects`)
 - Menu: Home, Blog, Courses, Notes, Projects, Tags (`src/site.config.ts`)
 - Dark/Light mode, Tailwind v4, tối ưu SEO (sitemap, `robots.txt`, web manifest, structured data)
 - RSS riêng cho bài viết (`/rss.xml`) và ghi chú (`/notes/rss.xml`)
@@ -65,7 +65,7 @@ Mở địa chỉ Astro in ra terminal (mặc định `http://localhost:4321`).
 | `pnpm preview` | Xem thử bản build |
 | `pnpm check` | `astro check` và `biome check` |
 | `pnpm test` | Test logic tiến độ khoá học |
-| `pnpm test:dist` | Kiểm tra trang khoá học trong `dist/` (chạy sau `pnpm build`) |
+| `pnpm test:dist` | Kiểm tra chuyển hướng khoá học trong `dist/` (chạy sau `pnpm build`) |
 | `pnpm lint` | `biome check --write` |
 | `pnpm format` | `prettier -w .` |
 

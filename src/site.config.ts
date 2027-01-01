@@ -45,7 +45,7 @@ export const menuLinks: { path: string; title: string }[] = [
 		title: "Blog",
 	},
 	{
-		path: "/courses/",
+		path: "https://pioneer.io.vn/",
 		title: "Courses",
 	},
 	{

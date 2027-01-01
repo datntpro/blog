@@ -33,7 +33,8 @@ export default defineConfig({
 	integrations: [
 		expressiveCode(expressiveCodeOptions),
 		icon(),
-		sitemap({ filter: (page) => !new URL(page).pathname.startsWith("/admin") }),
+		// /courses đã chuyển sang pioneer.io.vn (public/_redirects)
+		sitemap({ filter: (page) => !/^\/(admin|courses(\/|$))/.test(new URL(page).pathname) }),
 		mdx(),
 		robotsTxt({ policy: [{ disallow: ["/admin", "/api/"], userAgent: "*" }] }),
 		webmanifest({
