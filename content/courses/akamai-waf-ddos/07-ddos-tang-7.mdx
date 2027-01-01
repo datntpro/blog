@@ -1,6 +1,486 @@
 ---
 title: "DDoS tầng 7: rate limiting và tấn công chậm"
+description: "Đo lưu lượng bình thường, chọn ngưỡng, xem văn phòng chung một IP bị dính ra sao, và đặt timeout cho kết nối chậm."
 order: 7
 lab: "Tạo tải vào web mẫu, chọn ngưỡng"
-draft: true
+draft: false
+publishDate: 2027-01-02
+checkedDate: 2027-01-02
+sources:
+  - { title: "Akamai API: tạo rate policy", url: "https://techdocs.akamai.com/application-security/reference/post-rate-policies" }
+  - { title: "Akamai API: hành động của rate policy", url: "https://techdocs.akamai.com/application-security/reference/put-rate-policy-action" }
+  - { title: "Akamai API: chống slow POST", url: "https://techdocs.akamai.com/application-security/reference/put-policy-slow-post" }
+  - { title: "Akamai API: bật từng lớp bảo vệ", url: "https://techdocs.akamai.com/application-security/reference/put-policy-protections" }
+  - { title: "nginx: module limit_req", url: "https://nginx.org/en/docs/http/ngx_http_limit_req_module.html" }
+  - { title: "nginx: module limit_conn", url: "https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html" }
+  - { title: "nginx: client_header_timeout và client_body_timeout", url: "https://nginx.org/en/docs/http/ngx_http_core_module.html" }
 ---
+
+Sáu bài trước xét **từng request**: nội dung có xấu không, người gửi có được vào không. Tấn công DDoS tầng 7 khác ở chỗ từng request có thể hoàn toàn hợp lệ. Ví dụ một lượt tìm kiếm bình thường, lặp lại hàng nghìn lần.
+
+"Tầng 7" là tầng ứng dụng, nơi có HTTP. Bài này nói về hai kiểu:
+
+- **Gửi nhiều**: dồn request vào chỗ tốn công xử lý, như tìm kiếm hay đăng nhập. Cách đỡ là **rate limiting**: đếm request của từng khách, quá ngưỡng thì từ chối.
+- **Gửi chậm**: mở kết nối rồi gửi nhỏ giọt, để máy chủ phải ngồi chờ. Tổng số request rất ít, nên đếm request không thấy gì. Cách đỡ là **giới hạn thời gian chờ**.
+
+Kiểu làm nghẽn đường truyền ở tầng thấp hơn để dành cho bài 8.
+
+## Ba câu phải trả lời trước khi đặt ngưỡng
+
+1. **Đếm theo ai?** Theo IP, theo phiên đăng nhập, hay theo khoá API.
+2. **Đếm cái gì?** Mọi request, hay riêng `/tim-kiem`. Chỗ tốn công nên có ngưỡng riêng.
+3. **Bao nhiêu là nhiều?** Con số này lấy từ log của chính bạn, không lấy từ bài viết trên mạng, kể cả bài này.
+
+Câu thứ nhất khó hơn vẻ ngoài của nó. **NAT** là cách nhiều máy dùng chung một IP công khai: cả văn phòng, quán cà phê, hoặc nhiều thuê bao di động. Đếm theo IP thì cả nhóm đó bị tính là một người.
+
+<Practice kind="local" needs="chạy trong mạng Docker kín · cần Docker">
+
+## Lab trên máy bạn
+
+Lab dùng nginx và WAF mã nguồn mở, **không phải** phần mềm của Akamai. Có ba máy gửi request, mỗi máy một IP:
+
+- `lab-khach`: một người dùng ở nhà.
+- `lab-vanphong`: một văn phòng, nhiều người chung IP.
+- `lab-bot`: một con bot tìm kiếm liên tục.
+
+Tải trong lab rất nhẹ và có trần viết sẵn: mỗi lệnh gửi tối đa 100 request và tự dừng sau 20 giây, hoặc mở tối đa 5 kết nối chậm và tự dừng sau 15 giây. Cả bài gửi khoảng 1.200 request. Mạng của lab là mạng **kín**: container bên trong không ra được Internet, và lab không mở cổng nào trên máy bạn. Hãy giữ nguyên như vậy. Tạo tải vào website không phải của mình là tấn công, dù chỉ để thử.
+
+Hai image tải về khoảng 50 MB, đã có nếu bạn giữ lại từ bài trước. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 02/01/2027 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng lab
+
+```bash wrap
+mkdir lab-bai-7 && cd lab-bai-7
+cat > web.conf <<'EOF'
+server {
+  listen 80;
+  default_type text/plain;
+  charset utf-8;
+  return 200 "web mẫu: đã nhận\n";
+}
+EOF
+ANH=owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+docker network create --internal lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/web.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-waf --network lab-edge \
+-e CLIENT_BODY_TIMEOUT=5s -e BACKEND=http://lab-web:80 $ANH
+for may in khach vanphong bot; do
+docker run -d --name lab-$may --network lab-edge \
+--no-healthcheck --entrypoint sleep $ANH 86400
+done
+```
+
+Khi `docker ps` hiện `(healthy)` cạnh `lab-waf` thì làm tiếp, khoảng 30 giây. Kiểm tra mạng có kín không:
+
+```bash wrap
+docker network inspect -f '{{.Internal}}' lab-edge
+```
+
+```text wrap
+true
+```
+
+Nếu in `false`, dừng lại và xem mục "Lỗi hay gặp".
+
+Tạo lệnh gửi request:
+
+```bash wrap
+ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "lab-$1"; }
+trang() {
+[ "$2" -le 8 ] || { echo "tối đa 8 người"; return 1; }
+docker exec "lab-$1" sh -c "for n in \$(seq $2); do timeout 20 curl -s -o /dev/null -H 'Cookie: phien=$1-'\$n 'http://lab-waf:8080/trang/[1-9]' & done; wait"
+}
+ban() {
+[ "$2" -le 100 ] || { echo "tối đa 100 request"; return 1; }
+docker exec "lab-$1" timeout 20 curl -s -o /dev/null -w '%{http_code}\n' "${@:3}" "http://lab-waf:8080/tim-kiem?lan=[1-$2]" | sort | uniq -c | awk '{print $2 ": " $1 " request"}'
+}
+```
+
+- `trang vanphong 4`: bốn người trong văn phòng cùng mở một trang. Mỗi trang cần 9 request: trang chính, ảnh, kiểu chữ. Mỗi người có một cookie `phien` riêng.
+- `ban bot 100`: con bot gửi 100 lượt tìm kiếm, rồi in số request theo mã trả về.
+
+### Đo lưu lượng bình thường
+
+Chưa đặt ngưỡng nào. Trước hết, xem khách thật dùng bao nhiêu:
+
+```bash wrap
+thongke() {
+docker logs lab-waf 2>/dev/null | grep -E '"GET /(trang|tim-kiem)' \
+| sed "s/^$(ip khach) /khach /;s/^$(ip vanphong) /vanphong /;s/^$(ip bot) /bot /" \
+| awk '{split($4,t,":"); s=t[2]*3600+t[3]*60+t[4]; n[$1]++; g[$1,s]++
+if(!a||s<a)a=s; if(s>b)b=s}
+END {for(k in n){m=0; for(s=a;s<=b;s++){x=0; for(i=0;i<5;i++)x+=g[k,s+i]; if(x>m)m=x}
+printf "%-9s %4d %4d\n",k,n[k],m}}' | sort
+}
+trang khach 1
+sleep 6
+trang khach 2
+trang vanphong 4
+echo "# máy, tổng, đỉnh trong 5 giây"
+thongke
+```
+
+```text wrap
+# máy, tổng, đỉnh trong 5 giây
+khach       27   18
+vanphong    36   36
+```
+
+`khach` mở một trang, nghỉ, rồi mở hai trang cùng lúc. Tổng là 27, nhưng lúc cao nhất là 18 request trong 5 giây.
+
+Hai con số này trả lời hai câu khác nhau. **Trung bình** cho biết khách dùng nhiều hay ít trong thời gian dài. **Đỉnh** cho biết khách dồn bao nhiêu trong chốc lát. Người mở một trang web thường tạo đỉnh, vì trình duyệt tải nhiều thứ cùng lúc.
+
+Văn phòng có đỉnh 36, gấp đôi, dù không ai làm gì lạ.
+
+### Thử ngưỡng mà chưa chặn ai
+
+nginx đếm theo kiểu cái xô thủng đáy. Mỗi request đổ thêm một gáo, xô rỉ đều theo thời gian, tràn thì từ chối. Có hai số:
+
+- `rate`: tốc độ rỉ. Lab dùng 60 request mỗi phút, tức mỗi giây một.
+- `burst`: độ lớn của xô, tức lượng dồn được phép.
+
+`limit_req_dry_run on` nghĩa là chỉ ghi log "đáng lẽ từ chối", giống chế độ Alert ở bài 4. Thử ba cỡ xô:
+
+```bash wrap
+cat > thu.conf <<'EOF'
+limit_req_zone $binary_remote_addr zone=ip:1m rate=60r/m;
+limit_req zone=ip burst=40 nodelay;
+limit_req_status 429;
+limit_req_dry_run on;
+EOF
+LAN=0; MOC=0
+loi() { docker logs lab-waf 2>&1 | grep 'limiting requests'; }
+apdung() {
+LAN=$((LAN+1))
+sed "/limit_req/s/zone=\([a-z]*\)/zone=\1$LAN/" "$1" > dang-dung.conf
+docker cp -q dang-dung.conf lab-waf:/etc/nginx/conf.d/toc-do.conf || return 1
+docker exec lab-waf nginx -s reload 2>&1 | grep -E 'emerg|^Error'
+sleep 2
+MOC=$(loi | wc -l)
+}
+dem() { sleep 0.5; loi | tail -n +$((MOC+1)) | grep -c "client: $(ip "$1"),"; }
+echo "# burst, rồi số request dính của"
+echo "# khach 18, vanphong 36, bot 100"
+for n in 10 20 40; do
+sed "s/burst=40/burst=$n/" thu.conf > thu-$n.conf
+apdung thu-$n.conf
+trang khach 2
+trang vanphong 4
+ban bot 100 > /dev/null
+printf '%5s %5s %5s %5s\n' $n "$(dem khach)" "$(dem vanphong)" "$(dem bot)"
+done
+```
+
+```text wrap
+# burst, rồi số request dính của
+# khach 18, vanphong 36, bot 100
+   10     7    25    89
+   20     0    15    79
+   40     0     0    59
+```
+
+`apdung` nạp cấu hình và cho bộ đếm bắt đầu lại từ không. `dem` đếm số lần một máy vượt ngưỡng. Số của bạn có thể lệch một, hai đơn vị tuỳ máy nhanh hay chậm.
+
+Đọc từng dòng:
+
+- **10**: dính cả người dùng ở nhà. Ngưỡng này thấp hơn đỉnh 18 đã đo.
+- **20**: người ở nhà ổn, nhưng văn phòng mất 15 trong 36 request.
+- **40**: cao hơn đỉnh 36 của văn phòng. Không khách nào trong lab dính, bot vẫn dính 59.
+
+Ngưỡng cao hơn thì bot được nhiều hơn. Không có con số nào vừa chặn hết bot vừa không đụng ai. Bạn chọn ngưỡng cao hơn đỉnh của khách thật, rồi kiểm tra máy chủ gốc có chịu nổi phần còn lọt không.
+
+### Bật thật
+
+Bỏ dòng `dry_run` ở bản 40:
+
+```bash wrap
+sed '/dry_run/d' thu-40.conf > theo-ip.conf
+apdung theo-ip.conf
+trang vanphong 4
+echo "văn phòng dính: $(dem vanphong)"
+ban bot 100
+```
+
+```text wrap
+văn phòng dính: 0
+200: 41 request
+429: 59 request
+```
+
+Mã `429` nghĩa là "quá nhiều request". Bot được 41 request đầu, rồi bị từ chối cho tới khi xô rỉ bớt.
+
+### Văn phòng đông hơn thì sao
+
+Hôm sau văn phòng có tám người cùng mở trang, thay vì bốn:
+
+```bash wrap
+apdung theo-ip.conf
+trang vanphong 8
+echo "văn phòng dính: $(dem vanphong) trong 72"
+```
+
+```text wrap
+văn phòng dính: 31 trong 72
+```
+
+Không ai tấn công, nhưng gần nửa số request bị từ chối. Với trang thật, đó là thiếu ảnh và vỡ giao diện. Người ở nhà vẫn bình thường, nên lỗi này khó tìm: nó chỉ xảy ra ở nơi đông người chung IP.
+
+Thử đếm theo phiên, tức theo cookie `phien`, mỗi phiên một xô cỡ 20:
+
+```bash wrap
+cat > theo-phien.conf <<'EOF'
+limit_req_zone $cookie_phien zone=phien:1m rate=60r/m;
+limit_req zone=phien burst=20 nodelay;
+limit_req_status 429;
+EOF
+apdung theo-phien.conf
+trang vanphong 8
+echo "văn phòng dính: $(dem vanphong) trong 72"
+echo "bot có cookie:"
+ban bot 100 -H 'Cookie: phien=bot'
+echo "bot không cookie:"
+ban bot 100
+```
+
+```text wrap
+văn phòng dính: 0 trong 72
+bot có cookie:
+200: 21 request
+429: 79 request
+bot không cookie:
+200: 100 request
+```
+
+Văn phòng hết dính. Nhưng bot chỉ cần **bỏ cookie** là không bị đếm: nginx không tính request có khoá rỗng. Giống bài 6, thứ do bên gửi tự khai thì bên gửi cũng bỏ hoặc đổi được.
+
+Vậy dùng cả hai: xô nhỏ cho mỗi phiên, và xô lớn hơn cho mỗi IP.
+
+```bash wrap
+cat > ca-hai.conf <<'EOF'
+limit_req_zone $cookie_phien zone=phien:1m rate=60r/m;
+limit_req_zone $binary_remote_addr zone=ip:1m rate=60r/m;
+limit_req zone=phien burst=20 nodelay;
+limit_req zone=ip burst=80 nodelay;
+limit_req_status 429;
+EOF
+apdung ca-hai.conf
+trang vanphong 8
+echo "văn phòng dính: $(dem vanphong) trong 72"
+ban bot 100
+```
+
+```text wrap
+văn phòng dính: 0 trong 72
+200: 81 request
+429: 19 request
+```
+
+Đỡ hơn, nhưng cái giá vẫn còn:
+
+- Bot không cookie, hoặc đổi cookie liên tục, được tới trần của IP là 81 request.
+- Văn phòng 20 người cùng mở trang sẽ lại vượt 80.
+- Lab chỉ thử lúc dồn. Với `rate` 60 mỗi phút, một IP mở đều quá 6 trang mỗi phút, mỗi trang 9 request, rồi cũng đầy xô. Văn phòng thật cần `rate` theo IP cao hơn nhiều.
+- Tấn công từ nhiều IP, mỗi IP gửi ít, thì không xô nào đầy.
+
+Rate limiting làm giảm thiệt hại. Nó không thay cho bộ nhớ đệm và máy chủ đủ khoẻ.
+
+### Kết nối chậm: nhận ra
+
+Giờ sang kiểu thứ hai. Thay cấu hình bằng một bản ghi thêm thời gian của từng request, và chỉ chờ phần header tối đa 5 giây:
+
+```bash wrap
+cat > cham.conf <<'EOF'
+log_format cham 'CHAM $remote_addr $status $request_time';
+access_log /var/log/nginx/access.log cham;
+client_header_timeout 5s;
+EOF
+apdung cham.conf
+dangcho() { docker exec lab-waf curl -s http://127.0.0.1:8080/metrics/nginx | grep -o 'Reading: [0-9]*'; }
+xem() { sleep 0.5; docker logs lab-waf 2>/dev/null | grep "^CHAM $(ip bot) " | tail -n "$1" | awk '{printf "%s sau %.0f giây\n",$3,$4}' | sort; }
+docker exec -d lab-bot sh -c 'for n in 1 2 3; do (printf "GET / HTTP/1.1\r\nHost: lab-waf\r\n"; sleep 8) | timeout 9 nc lab-waf 8080 & done; wait'
+sleep 2
+dangcho
+sleep 6
+dangcho
+xem 3
+```
+
+```text wrap
+Reading: 3
+Reading: 0
+408 sau 5 giây
+408 sau 5 giây
+408 sau 5 giây
+```
+
+Ba kết nối gửi nửa phần header rồi im lặng. `Reading` là số kết nối mà nginx còn đang đọc header. Nó đứng ở 3, rồi về 0 khi hết 5 giây chờ. Mã `408` nghĩa là "chờ quá lâu".
+
+Mặc định của nginx là 60 giây. Ba kết nối thì không sao, nhưng mỗi kết nối chờ chiếm một chỗ, và số chỗ có hạn.
+
+Dấu hiệu nhận ra tấn công chậm: số kết nối đang mở cao, `Reading` cao và không giảm, nhiều mã `408`, trong khi số request mỗi giây **thấp** và CPU nhàn.
+
+### Nhỏ giọt: timeout chưa đủ
+
+Phần thân của request cũng đã có giới hạn 5 giây, do `CLIENT_BODY_TIMEOUT=5s` lúc dựng lab. Thử gửi thân 12 byte, mỗi giây một byte:
+
+```bash wrap
+nhogiot() {
+[ "$1" -le 5 ] || { echo "tối đa 5 kết nối"; return 1; }
+docker exec lab-bot sh -c "for n in \$(seq $1); do (printf 'POST /binh-luan HTTP/1.1\r\nHost: lab-waf\r\nUser-Agent: lab\r\nAccept: */*\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 12\r\n\r\n'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf a; sleep 1; done) 2>/dev/null | timeout 15 nc lab-waf 8080 >/dev/null & done; wait"
+xem "$1"
+}
+nhogiot 1
+```
+
+```text wrap
+200 sau 12 giây
+```
+
+Lọt, dù lâu hơn 5 giây. Giới hạn này chỉ đo **khoảng nghỉ giữa hai lần nhận dữ liệu**, không đo cả request. Cứ nhỏ một giọt trước khi hết giờ là đồng hồ tính lại.
+
+nginx không có sẵn giới hạn "thân request phải đạt tối thiểu bao nhiêu byte mỗi giây" trong các trang đã đọc. Một cách bù một phần là giới hạn số kết nối đồng thời của mỗi IP:
+
+```bash wrap
+cat cham.conf - > tran.conf <<'EOF'
+limit_conn_zone $binary_remote_addr zone=dong:1m;
+limit_conn dong 3;
+limit_conn_status 429;
+EOF
+apdung tran.conf
+nhogiot 5
+```
+
+```text wrap
+200 sau 12 giây
+200 sau 12 giây
+200 sau 12 giây
+429 sau 12 giây
+429 sau 12 giây
+```
+
+Năm kết nối chậm, ba được phục vụ, hai bị từ chối và không tới web mẫu. Cái giá và giới hạn:
+
+- Mã 429 được gửi ngay, nhưng log ghi 12 giây. nginx vẫn đọc nốt phần thân bên kia đang gửi rồi mới đóng kết nối. Vậy trần này đỡ cho máy chủ gốc, chưa giải phóng ngay kết nối ở lớp trước.
+- Số 3 quá thấp cho website thật. Trình duyệt thường tải nhiều thứ song song, và với HTTP/2 nginx tính mỗi request đồng thời là một kết nối.
+- Lại là đếm theo IP, nên văn phòng chung IP cũng dính.
+- nginx chỉ đếm kết nối đã gửi xong header. Kiểu nửa header ở bước trước không bị tính, nên vẫn cần `client_header_timeout`.
+
+Timeout ngắn cũng có giá: người dùng mạng yếu, hoặc đang tải tệp lên, có thể bị ngắt giữa chừng. Hãy xem thời gian request thật trong log trước khi hạ.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-web lab-khach lab-vanphong lab-bot
+docker network rm lab-edge
+cd .. && rm -r lab-bai-7
+```
+
+Nếu không học tiếp thì xoá hai image:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name … is already in use`**: container của bài trước vẫn còn. Chạy lệnh `docker rm -f` ở phần dọn dẹp rồi dựng lại.
+
+**`network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: mạng của bài trước vẫn còn, và nó không kín. Đừng dùng lại. Xoá container và mạng theo phần dọn dẹp, rồi dựng lại từ `docker network create --internal lab-edge`.
+
+**Cổng 8080 bị chiếm**: không ảnh hưởng tới bài này, vì lab không mở cổng nào trên máy bạn. Số `8080` trong các lệnh là cổng bên trong mạng của lab. Nếu Docker vẫn báo lỗi cổng, bạn đang dùng lệnh dựng của bài trước.
+
+**`thongke` in số lớn hơn trong bài**: bạn đã gửi thêm request trước đó. Lệnh này đếm từ lúc dựng `lab-waf`.
+
+**`dem` ra 0 kèm `no such object`**: bạn gõ tên máy có `lab-` ở đầu. Chỉ gõ `dem bot`.
+
+**`apdung` in `emerg`**: file cấu hình sai, nginx giữ bản cũ. Đọc tên dòng trong thông báo, sửa rồi chạy lại.
+
+**`command not found` với `trang`, `ban` hoặc `apdung`**: bạn đã mở terminal mới. Vào lại `lab-bai-7` và tạo lại các lệnh ngắn.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| `rate` | Ngưỡng trung bình: request mỗi giây, xét trong 2 phút |
+| `burst` | Ngưỡng đỉnh: request mỗi giây, xét trong 5 giây |
+| `limit_req_dry_run` | Hành động `alert` |
+| Mã `429` | Hành động `deny` của rate policy |
+| Đếm theo IP hoặc cookie | Chọn cách nhận ra khách: IP, IP kèm User-Agent, cookie, header, dấu vân tay TLS |
+| `client_body_timeout`, `limit_conn` | Chống slow POST |
+
+Những chỗ khác với lab:
+
+- **Đơn vị khác nhau.** `burst=40` của nginx là số request dồn được. Ngưỡng của Akamai là số request **mỗi giây**, lấy trung bình trong khoảng thời gian. Đỉnh 36 request trong 5 giây tương ứng khoảng 7 request mỗi giây. Đừng chép số 40 sang.
+- **Nơi đếm khác nhau.** Lab có một máy đếm. Theo tài liệu, rate policy mặc định đếm trên từng edge, và có lựa chọn đếm gộp theo vùng. Khách đi qua nhiều edge có thể gửi nhiều hơn ngưỡng trước khi bị bắt.
+- **Khách chung IP.** Kết hợp IP với User-Agent tách được một phần những người chung IP. Nhưng User-Agent tự khai được, và nhiều máy trong văn phòng có thể dùng trình duyệt giống nhau.
+- **Slow POST đo được tốc độ.** Tài liệu tả hai ngưỡng: thời gian nhận 8 KB đầu của thân request, và tốc độ trung bình tính bằng byte mỗi giây. Ngưỡng tốc độ nhắm đúng kiểu nhỏ giọt mà timeout của lab để lọt. Hành động là `alert` hoặc `abort`.
+- **Từng lớp có công tắc riêng.** Rate control và slow POST được bật riêng trong security policy. Tạo rate policy xong mà chưa đặt hành động cho policy đó thì nó chưa làm gì.
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Tên menu có thể đổi.
+
+1. Lấy log của ít nhất một tuần, gồm cả giờ cao điểm và một đợt khuyến mãi nếu có.
+2. Với từng nhóm đường dẫn, tìm đỉnh 5 giây và trung bình 2 phút của những IP dùng nhiều nhất. Xem đó là ai: văn phòng, đối tác, hệ thống giám sát, hay bot.
+3. Hỏi đội ứng dụng xem máy chủ gốc chịu được bao nhiêu. Ngưỡng phải cao hơn khách thật và thấp hơn mức làm máy chủ quá tải. Nếu không có khoảng giữa đó, hãy tối ưu ứng dụng hoặc đổi cách nhận ra khách.
+4. Tạo rate policy riêng cho chỗ tốn công như tìm kiếm, đăng nhập. Thêm một policy rộng hơn cho phần còn lại.
+5. Đặt hành động **Alert**, kích hoạt trên Staging rồi Production.
+6. Theo dõi đủ một chu kỳ kinh doanh. Khách thật nào xuất hiện trong cảnh báo thì chỉnh ngưỡng hoặc cách đếm.
+7. Chuyển từng policy sang **Deny**. Ghi lại ngưỡng cũ và người trực.
+8. Với slow POST, cũng bắt đầu bằng Alert. Kiểm tra trang tải tệp lên và khách dùng mạng di động trước khi chuyển sang Abort.
+
+Đừng tự tạo tải lớn vào Production hay Staging của Akamai. Muốn thử tải, hãy hỏi Akamai và nhà cung cấp máy chủ về quy định trước.
+
+</Practice>
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-7/1"
+	question="Đỉnh 5 giây của khách ở nhà là 18, của văn phòng là 36. Trong lab, cỡ xô nào không làm khách thật nào dính?"
+	options={["10", "20", "40"]}
+	answer={2}
+	explain="Ngưỡng phải cao hơn đỉnh của nhóm khách thật dùng nhiều nhất. Ở mức 20, văn phòng vẫn mất 15 request."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-7/2"
+	question="Khách ở nhà vào bình thường, khách ở một công ty lớn thấy trang thiếu ảnh và lỗi 429. Nghi điều gì trước?"
+	options={["Công ty đó đang tấn công", "Nhiều người chung một IP nên vượt ngưỡng", "Website thiếu ảnh"]}
+	answer={1}
+	explain="NAT làm cả công ty trông như một khách. Lab cho thấy tám người cùng mở trang đã vượt ngưỡng."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-7/3"
+	question="Trong lab, chỉ đếm theo cookie phiên thì bot né bằng cách nào?"
+	options={["Không gửi cookie", "Gửi chậm hơn một chút", "Đổi đường dẫn"]}
+	answer={0}
+	explain="nginx không tính request có khoá rỗng, nên cả 100 request đều qua. Vì vậy cần thêm một trần theo IP."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-7/4"
+	question="Số kết nối mở rất cao, request mỗi giây thấp, CPU nhàn, nhiều mã 408. Đây giống kiểu nào?"
+	options={["Gửi nhiều request", "Khách dùng bộ nhớ đệm", "Kết nối chậm"]}
+	answer={2}
+	explain="Kết nối chậm giữ chỗ chứ không gửi nhiều. Đếm request sẽ không thấy nó."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-7/5"
+	question="client_body_timeout là 5 giây. Vì sao request nhỏ giọt dài 12 giây vẫn nhận 200?"
+	options={["Vì nó chỉ đo khoảng nghỉ giữa hai lần nhận dữ liệu", "Vì timeout chưa được bật", "Vì phần thân quá nhỏ nên được miễn"]}
+	answer={0}
+	explain="Mỗi byte tới là đồng hồ tính lại từ đầu. Muốn bắt kiểu này cần xét tốc độ trung bình hoặc số kết nối."
+/>
+
+Bạn đã có cách chọn ngưỡng từ số đo, và biết ai trả giá khi ngưỡng sai. Mọi thứ trong bài đều cần request tới được WAF. Bài 8 xuống tầng thấp hơn, và khoá máy chủ gốc để không ai đi vòng qua lớp bảo vệ (sắp có).
