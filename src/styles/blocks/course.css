@@ -898,10 +898,14 @@ summary:focus-visible {
 	white-space: nowrap;
 }
 
-/* màn hẹp: cho cột đầu xuống dòng để bảng nhiều cột không bị khuất */
+/* màn hẹp: cho cột đầu và mã dài trong ô xuống dòng để bảng nhiều cột không bị khuất */
 @media (max-width: 479px) {
 	.practice-body > .table-wrap td:first-child {
 		white-space: normal;
+	}
+
+	.co-lesson .table-wrap td code {
+		overflow-wrap: anywhere;
 	}
 }
 
