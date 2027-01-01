@@ -1,6 +1,516 @@
 ---
 title: "Đọc log, xử lý chặn nhầm, chuyển Alert sang Deny"
+description: "Tìm luật gây chặn nhầm trong log, viết ngoại lệ hẹp, đo lại bằng request tốt và xấu, rồi mới bật Deny và biết đường lùi."
 order: 5
 lab: "Viết ngoại lệ rồi bật Deny"
-draft: true
+draft: false
+publishDate: 2027-01-02
+checkedDate: 2027-01-01
+sources:
+  - { title: "Akamai API: ngoại lệ của attack group", url: "https://techdocs.akamai.com/application-security/reference/put-attack-group-condition-exception" }
+  - { title: "Akamai API: điều kiện và ngoại lệ của từng luật", url: "https://techdocs.akamai.com/application-security/reference/put-rule-condition-exception", note: "cần Advanced Security Management" }
+  - { title: "Akamai API: phần nào của request bỏ qua được", url: "https://techdocs.akamai.com/application-security/reference/exception-selector-values" }
+  - { title: "Akamai API: gợi ý ngoại lệ của Adaptive Security Engine", url: "https://techdocs.akamai.com/application-security/reference/get-recommendations" }
+  - { title: "Akamai API: hành động của attack group", url: "https://techdocs.akamai.com/application-security/reference/put-attack-group" }
+  - { title: "Akamai API: penalty box", url: "https://techdocs.akamai.com/application-security/reference/put-policy-penalty-box" }
+  - { title: "Akamai API: ghi hay che nội dung tấn công trong log", url: "https://techdocs.akamai.com/application-security/reference/put-policies-attack-payload-logging" }
+  - { title: "Akamai SIEM: các trường của một sự kiện", url: "https://techdocs.akamai.com/siem-integration/reference/get-config" }
+  - { title: "Akamai: App & API Protector, theo dõi và tinh chỉnh", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector" }
+  - { title: "OWASP CRS: chặn nhầm và tinh chỉnh", url: "https://coreruleset.org/docs/2-how-crs-works/2-3-false-positives-and-tuning/" }
+  - { title: "ModSecurity v3: ctl và ngoại lệ", url: "https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)" }
 ---
+
+Qua bốn bài, bạn có một WAF đang ghi nhận và hiểu điểm số từ đâu ra. Vẫn còn một khách thật bị nghi oan: người tìm cách sửa file `/etc/hosts`. Bài này xử lý khách đó, rồi bật chặn.
+
+Việc này là một vòng lặp, không phải một lần bấm nút:
+
+1. Đọc log, tìm request **sẽ bị chặn**.
+2. Phân loại: khách thật hay tấn công.
+3. Viết ngoại lệ hẹp nhất cho khách thật.
+4. Thử lại cả hai phía: khách qua được, tấn công vẫn bị bắt.
+5. Lặp lại tới khi sạch, rồi chuyển sang Deny.
+
+Bước 4 là bước hay bị bỏ qua nhất. Thấy khách hết bị chặn là nhiều người dừng, không kiểm tra mình vừa mở thêm lối nào.
+
+## Ngoại lệ rộng và ngoại lệ hẹp
+
+**Ngoại lệ** là lời dặn WAF: ở chỗ này, đừng áp dụng luật kia. Một ngoại lệ tốt trả lời đủ ba câu:
+
+- **Luật nào?** Một luật, một nhóm, hay tất cả.
+- **Ở đâu?** Một đường dẫn, hay cả website.
+- **Phần nào của request?** Một ô nhập, hay toàn bộ request.
+
+Mỗi câu trả lời "tất cả" là một chỗ không còn ai canh. Lab sẽ đo cái giá đó bằng số.
+
+<Practice kind="local" needs="chỉ chạy ở localhost · cần Docker">
+
+## Lab trên máy bạn
+
+Lab vẫn dùng web mẫu, WAF mã nguồn mở và bộ luật OWASP CRS, **không phải** phần mềm hay bộ luật của Akamai. Web mẫu chỉ trả lời "đã nhận", nên các mẫu tấn công không gây hại. Chỉ gửi chúng tới `localhost`.
+
+Hai image tải về khoảng 50 MB, đã có nếu bạn giữ lại từ bài trước. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 01/01/2027 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng lab ở chế độ ghi nhận
+
+```bash wrap
+mkdir lab-bai-5 && cd lab-bai-5
+cat > web.conf <<'EOF'
+server {
+  listen 80;
+  default_type text/plain;
+  charset utf-8;
+  return 200 "web mẫu: đã nhận\n";
+}
+EOF
+docker network create lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/web.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-waf --network lab-edge \
+-p 127.0.0.1:8080:8080 -e BACKEND=http://lab-web:80 \
+-e MODSEC_RULE_ENGINE=DetectionOnly \
+owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+```
+
+Khi `docker ps` hiện `(healthy)` cạnh `lab-waf` thì làm tiếp, khoảng 30 giây.
+
+### Hai tập request: khách thật và tấn công
+
+Cửa hàng mẫu có ba chỗ nhận dữ liệu: ô tìm kiếm, ô bình luận và trang tải tài liệu. Tạo một lệnh cho mỗi chỗ:
+
+```bash wrap
+H='Host: www.shop.test'
+tim() { curl -s -o /dev/null -w "%{http_code}  tìm: $1\n" -H "$H" -G --data-urlencode "q=$1" http://localhost:8080/tim-kiem; }
+binhluan() { curl -s -o /dev/null -w "%{http_code}  bình luận: $1\n" -H "$H" --data-urlencode "noi_dung=$1" http://localhost:8080/binh-luan; }
+tai() { curl -s -o /dev/null -w "%{http_code}  tải: $1\n" -H "$H" -G --data-urlencode "file=$1" http://localhost:8080/tai-ve; }
+```
+
+Rồi gom thành hai tập. Đây là bộ đề kiểm tra của bạn cho cả bài:
+
+```bash wrap
+khach() {
+tim 'áo khoác nam'
+tim 'giày size 42'
+tim 'cách sửa file /etc/hosts'
+binhluan 'Giao hàng nhanh, cảm ơn shop'
+binhluan 'Nhớ sửa dòng trong /etc/hosts rồi khởi động lại'
+tai 'huong-dan.pdf'
+}
+xau() {
+tim "1' OR '1'='1"
+tim '../../etc/passwd'
+binhluan '<script>alert(1)</script>'
+tai '/etc/hosts'
+}
+khach
+xau
+```
+
+```text wrap
+200  tìm: áo khoác nam
+200  tìm: giày size 42
+200  tìm: cách sửa file /etc/hosts
+200  bình luận: Giao hàng nhanh, cảm ơn shop
+200  bình luận: Nhớ sửa dòng trong /etc/hosts rồi khởi động lại
+200  tải: huong-dan.pdf
+200  tìm: 1' OR '1'='1
+200  tìm: ../../etc/passwd
+200  bình luận: <script>alert(1)</script>
+200  tải: /etc/hosts
+```
+
+WAF đang ở chế độ ghi nhận nên mười request đều `200`. Câu trả lời nằm trong log.
+
+### Biến log thành báo cáo
+
+Đọc từng bản ghi JSON thì lâu. Ba lệnh dưới đây lọc và đếm giúp bạn:
+
+```bash wrap
+MOC=0
+nhatky() { sleep 0.5; docker logs lab-waf 2>/dev/null | grep '^{"transaction"' | tail -n +$((MOC+1)); }
+danhdau() { MOC=0; MOC=$(nhatky | grep -c .); }
+baocao() {
+nhatky | grep '"ruleId":"949110"' | awk '{
+match($0, /"uri":"[^"?]*/); u = substr($0, RSTART+7, RLENGTH-7)
+n = split($0, a, /"ruleId":"/)
+for (i = 2; i <= n; i++) if (match(a[i], /found within [A-Z_]+(:[A-Za-z_]+)?/))
+  dem[substr(a[i], 1, 6) "  " u "  " substr(a[i], RSTART+13, RLENGTH-13)]++
+} END { for (k in dem) print dem[k] "  " k }' | sort -k2
+}
+baocao
+```
+
+```text wrap
+1  930100  /tim-kiem  ARGS:q
+1  930110  /tim-kiem  ARGS:q
+1  930110  /tim-kiem  REQUEST_URI_RAW
+1  930120  /binh-luan  ARGS:noi_dung
+1  930120  /tai-ve  ARGS:file
+2  930120  /tim-kiem  ARGS:q
+1  932160  /tim-kiem  ARGS:q
+1  941100  /binh-luan  ARGS:noi_dung
+1  941110  /binh-luan  ARGS:noi_dung
+1  941160  /binh-luan  ARGS:noi_dung
+1  941390  /binh-luan  ARGS:noi_dung
+1  942100  /tim-kiem  ARGS:q
+```
+
+- `nhatky` lấy các bản ghi sau mốc `MOC`. `danhdau` dời mốc về hiện tại, để lần đo sau không lẫn với lần trước.
+- `baocao` chỉ giữ request có luật 949110, tức là **sẽ bị chặn**. Mỗi dòng gồm: số lần, số luật, đường dẫn, và phần của request đã khớp.
+
+`ARGS:q` là tham số `q`. `ARGS:noi_dung` là ô bình luận. `REQUEST_URI_RAW` là cả địa chỉ, chưa giải mã.
+
+Báo cáo này trả lời sẵn ba câu của một ngoại lệ: luật nào, ở đâu, phần nào. Luật 930120 nổi lên vì khớp ở cả ba chỗ. Nhưng bảng chưa nói ai là khách thật.
+
+### Đọc nội dung trước khi kết luận
+
+Lệnh `xem` in nội dung đã làm một luật khớp:
+
+```bash wrap
+xem() {
+nhatky | awk -v id="$1" '{
+match($0, /"uri":"[^"?]*/); u = substr($0, RSTART+7, RLENGTH-7)
+n = split($0, a, /"ruleId":"/)
+for (i = 2; i <= n; i++) if (substr(a[i], 1, 6) == id && match(a[i], /"data":"[^"]*"/))
+  print u ": " substr(a[i], RSTART+8, RLENGTH-9)
+}'
+}
+xem 930120
+```
+
+```text wrap
+/tim-kiem: Matched Data: etc/hosts found within ARGS:q: cach s\\xeda file /etc/hosts
+/binh-luan: Matched Data: etc/hosts found within ARGS:noi_dung: Nh\\xdb s\\xeda dong trong /etc/hosts r\\xd3i kh\\xdfi d\\xd9ng l\\xa1i
+/tim-kiem: Matched Data: etc/passwd found within ARGS:q: ../../etc/passwd
+/tai-ve: Matched Data: etc/hosts found within ARGS:file: /etc/hosts
+```
+
+Chữ có dấu bị ghi thành dạng như `\\xeda`, vì luật này đổi bảng mã trước khi so khớp. Phần `Matched Data` vẫn đọc được, và đó là phần cần nhìn.
+
+Phân loại bốn dòng:
+
+| Chỗ nhận | Nội dung | Kết luận |
+| :-- | :-- | :-- |
+| `/tim-kiem`, ô `q` | Câu hỏi về `/etc/hosts` | Khách thật |
+| `/binh-luan`, ô `noi_dung` | Lời khuyên có `/etc/hosts` | Khách thật |
+| `/tim-kiem`, ô `q` | `../../etc/passwd` | Tấn công |
+| `/tai-ve`, tham số `file` | `/etc/hosts` | Tấn công |
+
+Dòng đầu và dòng cuối khớp cùng một chữ. Khác nhau ở **chỗ nhận**. Ô tìm kiếm chỉ coi nó là chữ. Trang tải tài liệu sẽ dùng nó làm tên file để mở. Bạn cần hiểu ứng dụng mới phân loại được, log không tự nói điều đó.
+
+### Một thước đo cho mọi lần sửa
+
+Trước khi sửa, tạo lệnh `cham` để chạy lại cả hai tập và đếm:
+
+```bash wrap
+cham() {
+danhdau; khach >/dev/null; a=$(nhatky | grep -c '"ruleId":"949110"')
+danhdau; xau >/dev/null; b=$(nhatky | grep -c '"ruleId":"949110"')
+echo "khách thật dính luật chặn: $a/6, tấn công bị bắt: $b/4"
+}
+cham
+```
+
+```text wrap
+khách thật dính luật chặn: 2/6, tấn công bị bắt: 4/4
+```
+
+Đích đến là `0/6` và `4/4`. Mọi cách sửa bên dưới đều phải qua thước này.
+
+### Cách rộng thứ nhất: bỏ hẳn luật
+
+Luật 930120 gây phiền, vậy tắt nó đi? Dùng lại `kichhoat` của bài 3:
+
+```bash wrap
+kichhoat() {
+docker cp "$1" lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf >/dev/null 2>&1 || { echo "không chép được $1, chưa đổi gì"; return 1; }
+docker exec lab-waf nginx -s reload 2>&1 | grep -E 'emerg|^Error'
+sleep 2
+}
+cat > bo-luat.conf <<'EOF'
+SecAction "id:1300,phase:1,pass,nolog,ctl:ruleRemoveById=930120"
+EOF
+kichhoat bo-luat.conf
+cham
+```
+
+```text wrap
+khách thật dính luật chặn: 0/6, tấn công bị bắt: 3/4
+```
+
+Khách hết bị chặn, nhưng mất một tấn công. Đó là `/tai-ve?file=/etc/hosts`, request mà chỉ 930120 nhận ra. Bạn sửa ô tìm kiếm và làm hở trang tải tài liệu.
+
+### Cách rộng thứ hai: bỏ qua cả ô nhập
+
+Giữ mọi luật, nhưng bảo WAF đừng đọc tham số `q` nữa:
+
+```bash wrap
+cat > bo-o-nhap.conf <<'EOF'
+SecAction "id:1300,phase:1,pass,nolog,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:q"
+EOF
+kichhoat bo-o-nhap.conf
+cham
+```
+
+```text wrap
+khách thật dính luật chặn: 1/6, tấn công bị bắt: 3/4
+```
+
+Mẫu SQL injection trong ô tìm kiếm giờ đi lọt. Ô tìm kiếm thường dẫn thẳng vào cơ sở dữ liệu, nên đây là chỗ không nên bỏ trống. Mẫu `../../etc/passwd` vẫn bị bắt, chỉ nhờ một luật đọc cả địa chỉ thay vì đọc `q`. Còn khách viết bình luận vẫn dính.
+
+### Cách hẹp: một luật, một đường dẫn, một ô
+
+```bash wrap
+cat > ngoai-le.conf <<'EOF'
+SecRule REQUEST_FILENAME "@streq /tim-kiem" "id:1301,phase:1,pass,t:none,nolog,ctl:ruleRemoveTargetById=930120;ARGS:q"
+EOF
+kichhoat ngoai-le.conf
+cham
+```
+
+```text wrap
+khách thật dính luật chặn: 1/6, tấn công bị bắt: 4/4
+```
+
+Đọc dòng này như một câu: nếu đường dẫn đúng là `/tim-kiem`, thì luật 930120 đừng nhìn tham số `q`. Các luật khác vẫn nhìn `q`. Luật 930120 vẫn nhìn mọi chỗ khác.
+
+Không mất tấn công nào. Còn một khách. Hỏi log xem ai:
+
+```bash wrap
+danhdau
+khach >/dev/null
+baocao
+```
+
+```text wrap
+1  930120  /binh-luan  ARGS:noi_dung
+```
+
+Ngoại lệ hẹp không tự lan sang ô bình luận. Đó là điều bạn muốn: mỗi chỗ được mở phải có người nhìn qua. Thêm dòng thứ hai:
+
+```bash wrap
+cat >> ngoai-le.conf <<'EOF'
+SecRule REQUEST_FILENAME "@streq /binh-luan" "id:1302,phase:1,pass,t:none,nolog,ctl:ruleRemoveTargetById=930120;ARGS:noi_dung"
+EOF
+kichhoat ngoai-le.conf
+cham
+```
+
+```text wrap
+khách thật dính luật chặn: 0/6, tấn công bị bắt: 4/4
+```
+
+Đặt bốn lần đo cạnh nhau:
+
+| Cách sửa | Khách dính | Tấn công bị bắt | Hở chỗ nào |
+| :-- | :-- | :-- | :-- |
+| Chưa sửa | 2/6 | 4/4 | |
+| Bỏ luật 930120 | 0/6 | 3/4 | Trang tải tài liệu |
+| Bỏ qua ô `q` | 1/6 | 3/4 | SQL injection ở mọi ô tên `q` |
+| Hai ngoại lệ hẹp | 0/6 | 4/4 | Xem ngay bên dưới |
+
+### Ngoại lệ hẹp vẫn có giá
+
+Ngoại lệ nào cũng mở một khe. Hãy biết khe đó rộng bao nhiêu:
+
+```bash wrap
+danhdau
+tim '/etc/hosts'
+tim '/etc/passwd'
+baocao
+```
+
+```text wrap
+200  tìm: /etc/hosts
+200  tìm: /etc/passwd
+1  932160  /tim-kiem  ARGS:q
+```
+
+Ô tìm kiếm không còn phản ứng với `/etc/hosts`. Với `/etc/passwd`, luật 932160 vẫn bắt được một mình. Khe này chấp nhận được, vì ô tìm kiếm không mở file nào theo tên khách gõ. Nếu một ngày nó làm vậy, ngoại lệ này phải được xem lại.
+
+Vì thế, hãy ghi kèm mỗi ngoại lệ: lý do, người duyệt, ngày xem lại.
+
+### Bật Deny
+
+Hai tập đã đạt. Chuyển `www.shop.test` sang chặn bằng cách thêm một dòng, giống policy của bài 3:
+
+```bash wrap
+cat > bat-deny.conf <<'EOF'
+SecRule REQUEST_HEADERS:Host "@streq www.shop.test" "id:1310,phase:1,pass,t:none,nolog,ctl:ruleEngine=On"
+EOF
+cat ngoai-le.conf bat-deny.conf > deny.conf
+kichhoat deny.conf
+khach
+xau
+```
+
+```text wrap
+200  tìm: áo khoác nam
+200  tìm: giày size 42
+200  tìm: cách sửa file /etc/hosts
+200  bình luận: Giao hàng nhanh, cảm ơn shop
+200  bình luận: Nhớ sửa dòng trong /etc/hosts rồi khởi động lại
+200  tải: huong-dan.pdf
+403  tìm: 1' OR '1'='1
+403  tìm: ../../etc/passwd
+403  bình luận: <script>alert(1)</script>
+403  tải: /etc/hosts
+```
+
+Sáu khách vào được, bốn tấn công bị chặn. Giờ con số đó là thật, không còn là "sẽ".
+
+### Khách thứ bảy
+
+Bộ đề của bạn chỉ có sáu khách. Người tiếp theo hỏi một câu không có trong đó:
+
+```bash wrap
+danhdau
+tim 'cách dùng thẻ <script>'
+baocao
+```
+
+```text wrap
+403  tìm: cách dùng thẻ <script>
+1  941100  /tim-kiem  ARGS:q
+1  941110  /tim-kiem  ARGS:q
+1  941160  /tim-kiem  ARGS:q
+```
+
+`0/6` chỉ đúng với sáu request đã thử. Đây là lý do cần để Alert đủ lâu trên lưu lượng thật, và vẫn phải đọc log sau khi bật Deny.
+
+Có nên viết ngoại lệ cho khách này không? Đừng vội. Muốn cho qua, bạn phải tắt ba luật XSS ở ô tìm kiếm. Mà trang kết quả thường in lại từ khoá, đúng chỗ XSS hay xảy ra. Hãy kiểm tra trang đó đã mã hoá nội dung trước khi in chưa, rồi mới quyết định.
+
+### Đường lùi
+
+Nếu nhiều khách bị chặn cùng lúc, quay về ghi nhận trước, điều tra sau:
+
+```bash wrap
+kichhoat ngoai-le.conf
+tim 'cách dùng thẻ <script>'
+```
+
+```text wrap
+200  tìm: cách dùng thẻ <script>
+```
+
+Một file, một lệnh. Bạn giữ nguyên ngoại lệ đã viết, chỉ bỏ dòng bật chặn. Hãy thử đường lùi **trước** ngày bật Deny, đừng đợi tới lúc cần.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-web
+docker network rm lab-edge
+cd .. && rm -r lab-bai-5
+```
+
+Nếu không học tiếp thì xoá hai image:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name "/lab-waf" is already in use`**: container của bài trước vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
+
+**`xau` in `403` ngay từ đầu**: container đang ở chế độ chặn. Bạn dựng thiếu `-e MODSEC_RULE_ENGINE=DetectionOnly`, hoặc đang dùng lại container của bài 4.
+
+**`cham` không đổi sau khi thêm ngoại lệ**: ngoại lệ không khớp request nào, và WAF không báo gì. Hay gặp nhất là sai đường dẫn, ví dụ `/tim-kiem/` thừa dấu gạch, hoặc sai tên tham số. So từng chữ với dòng trong `baocao`.
+
+**`kichhoat` in ra `Rule id: 1301 is duplicated`**: hai dòng dùng chung một `id`. Mỗi luật cần số riêng. WAF vẫn chạy bản cũ.
+
+**`baocao` không in gì**: không có request nào sẽ bị chặn sau mốc gần nhất, hoặc bạn vừa dựng lại container. Gõ `MOC=0` rồi chạy lại.
+
+**`command not found` với `tim`, `cham` hoặc `kichhoat`**: bạn đã mở terminal mới. Vào lại `lab-bai-5` và tạo lại các lệnh ngắn.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| Số luật, `949110` | `rules`, `ruleActions` trong sự kiện SIEM |
+| `ARGS:q` trong báo cáo | `ruleSelectors` |
+| `Matched Data` | `ruleData` |
+| Ngoại lệ trong `ngoai-le.conf` | Điều kiện và ngoại lệ của attack group hoặc của từng luật |
+| `REQUEST_FILENAME "@streq /tim-kiem"` | Điều kiện theo đường dẫn |
+| `ctl:ruleEngine=On` | Hành động `deny` |
+
+Các trường bắt đầu bằng `rule` trong dữ liệu SIEM được mã hoá base64 và URL. Tài liệu có sẵn các bước giải mã.
+
+Bốn chỗ cần chú ý:
+
+- **Gói quyết định độ hẹp.** Ngoại lệ theo attack group có ở mọi gói. Ngoại lệ cho từng luật cần Advanced Security Management. Ngoại lệ theo nhóm rộng hơn lab: nó áp dụng cho cả nhóm, không chỉ một luật. Hãy thu hẹp bằng đường dẫn và tên tham số.
+- **Bật Deny theo từng nhóm.** Lab chuyển cả hostname một lúc. Trên Akamai, bạn chuyển nhóm sạch trước và để nhóm còn nghi ngờ ở Alert.
+- **Có gợi ý tự động.** Adaptive Security Engine tìm các mẫu giống chặn nhầm và đề xuất ngoại lệ để bạn nhận hoặc từ chối. Gợi ý không biết ứng dụng của bạn dùng ô đó làm gì, nên vẫn phải qua bước phân loại.
+- **Penalty box làm chặn nhầm nặng hơn.** Nếu bật, máy khách kích hoạt một Deny của WAF sẽ chịu hành động của penalty box thêm 10 phút, cho mọi request. Một câu tìm kiếm bị hiểu lầm có thể khiến khách mất cả phiên mua hàng.
+
+:::note[Log cũng chứa dữ liệu của khách]
+Log WAF ghi lại nội dung đã khớp. Một luật khớp nhầm ở ô mật khẩu có thể đưa mật khẩu vào log. Akamai cho phép che phần này: khi tắt ghi nội dung tấn công, log hiện `redacted`. Đổi lại, bạn khó điều tra chặn nhầm hơn. Hãy giới hạn người đọc log trước khi nghĩ tới tắt hẳn.
+:::
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Tên menu có thể đổi. Làm với **một attack group** mỗi lần.
+
+1. Để Alert vài tuần, đủ cả ngày thường, cuối tuần và một đợt khuyến mãi nếu có.
+2. Mở báo cáo sự kiện bảo mật, lọc theo một nhóm. Gom theo luật, đường dẫn và tham số, như `baocao`.
+3. Đọc nội dung của từng cụm và phân loại cùng người hiểu ứng dụng.
+4. Với khách thật, viết ngoại lệ có đủ đường dẫn và tên tham số. Ghi lý do và ngày xem lại.
+5. Kích hoạt trên Staging. Chạy lại bộ đề của bạn: request tốt phải qua, request xấu phải để lại cảnh báo. Chỉ thử trên website của mình.
+6. Kích hoạt trên Production, vẫn để Alert. Theo dõi thêm cho tới khi nhóm đó không còn khách thật.
+7. Chuyển nhóm đó sang **Deny**, qua Staging rồi Production. Chọn giờ có người trực.
+8. Theo dõi sát trong giờ đầu và ngày đầu. Báo trước cho đội chăm sóc khách hàng biết dấu hiệu bị chặn nhầm.
+9. Có sự cố thì đưa nhóm về Alert, hoặc kích hoạt lại phiên bản trước.
+
+Đừng chuyển mọi nhóm trong một ngày. Khi có khiếu nại, bạn sẽ không biết nhóm nào gây ra.
+
+</Practice>
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/doc-log-chan-nham/1"
+	question="Hai request cùng chứa /etc/hosts, một ở ô tìm kiếm, một ở tham số file của trang tải tài liệu. Dựa vào đâu để phân loại?"
+	options={["Tổng điểm trong log", "Ứng dụng dùng dữ liệu ở chỗ đó làm gì", "Số lần luật khớp"]}
+	answer={1}
+	explain="Cả hai khớp cùng một luật và cùng 5 điểm. Chỉ trang tải tài liệu dùng nội dung đó làm tên file để mở."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/doc-log-chan-nham/2"
+	question="Bỏ hẳn luật 930120 thì khách hết bị chặn. Cái giá trong lab là gì?"
+	options={["Trang tải tài liệu không còn bắt được /etc/hosts", "SQL injection ở ô tìm kiếm đi lọt", "Không mất gì"]}
+	answer={0}
+	explain="Request đó chỉ có luật 930120 nhận ra. Bỏ luật ở mọi nơi thì nơi cần nó nhất cũng mất."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/doc-log-chan-nham/3"
+	question="Ngoại lệ nào hẹp nhất?"
+	options={["Mọi luật bỏ qua tham số q", "Luật 930120 tắt ở đường dẫn /tim-kiem", "Luật 930120 bỏ qua tham số q ở đường dẫn /tim-kiem"]}
+	answer={2}
+	explain="Nó giới hạn cả ba: luật nào, ở đâu, phần nào của request. Hai lựa chọn kia bỏ trống ít nhất một câu."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/doc-log-chan-nham/4"
+	question="Lệnh cham cho 0/6 khách dính luật và 4/4 tấn công bị bắt. Điều đó chứng minh gì?"
+	options={["Sẽ không còn khách nào bị chặn nhầm", "Cấu hình đúng với mười request đã thử", "Ứng dụng không còn lỗ hổng"]}
+	answer={1}
+	explain="Khách thứ bảy vẫn bị chặn. Bộ đề càng giống lưu lượng thật thì con số càng đáng tin."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/doc-log-chan-nham/5"
+	question="Vừa bật Deny thì nhiều khách báo lỗi 403. Làm gì trước?"
+	options={["Viết ngoại lệ thật rộng cho nhanh", "Chờ xem có tự hết không", "Đưa nhóm về Alert rồi đọc log"]}
+	answer={2}
+	explain="Về Alert thì khách vào được ngay, mà log vẫn ghi đủ để tìm nguyên nhân. Ngoại lệ viết vội thường rộng quá mức cần."
+/>
+
+Bạn đã đi hết một vòng: đọc log, sửa đúng chỗ, đo lại, bật chặn và biết đường lùi. Từ đầu tới giờ bạn dùng luật có sẵn. Bài 6 sẽ tự viết luật riêng, và chặn theo IP hoặc khu vực (sắp có).
