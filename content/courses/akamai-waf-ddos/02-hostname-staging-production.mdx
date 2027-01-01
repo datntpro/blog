@@ -70,6 +70,8 @@ CNAME không được đứng chung tên với bản ghi khác. Tên miền tr�
 
 ## Hai mạng: Staging và Production
 
+Phần này viết theo tài liệu công khai của Akamai, chưa thử trên tài khoản thật. Riêng kết quả `dig` là chạy thật.
+
 Akamai có hai mạng edge tách nhau. **Production** phục vụ khách thật. **Staging** là mạng nhỏ để bạn thử, không phục vụ khách.
 
 Property có **phiên bản** đánh số. Bạn sửa thoải mái cho tới khi kích hoạt. **Kích hoạt** (activate) là đưa một phiên bản lên một trong hai mạng. Kích hoạt rồi thì không sửa phiên bản đó được nữa, muốn đổi phải tạo phiên bản mới. Nhờ vậy, bạn luôn biết mạng nào đang chạy đúng cái gì, và có chỗ để quay về.
@@ -425,6 +427,21 @@ Bài 3 dùng lại image này. Nếu không học tiếp thì xoá bằng `docke
 **Cổng 8443 hoặc 8444 bị chiếm**: xoá container bị lỗi, đổi số cổng trong lệnh `docker run`, và đổi cùng số đó trong `khach` hoặc `thu`.
 
 **`Conflict. The container name … is already in use`**: container cũ vẫn còn. Chạy `docker rm -f lab-origin lab-production lab-staging` rồi dựng lại.
+
+**`network with name lab-edge already exists`**: mạng của bài trước vẫn còn. Xem nó có phải mạng kín không:
+
+```bash wrap
+docker network inspect -f '{{.Internal}}' lab-edge
+```
+
+In `false` thì dùng luôn được. In `true` thì đó là mạng kín của bài 7 đến bài 10, và `curl` từ máy bạn không vào được. Xoá đồ cũ:
+
+```bash wrap
+docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker network rm lab-edge
+```
+
+Container nào không có thì bỏ qua. Rồi chạy lại khối "Chạy ba container" từ dòng `docker network create` trở xuống.
 
 </Practice>
 

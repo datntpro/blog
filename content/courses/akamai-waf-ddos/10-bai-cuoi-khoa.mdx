@@ -479,10 +479,10 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 ### Lỗi hay gặp
 
-**`Conflict. The container name … is already in use`, hoặc `network with name lab-edge already exists`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-10`, chạy:
+**`Conflict. The container name … is already in use`, `network with name lab-edge already exists`, hoặc bộ chấm in `lab-edge không kín`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-10`, chạy:
 
 ```bash wrap
-docker rm -f lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
 docker network rm lab-edge
 ```
 
@@ -519,7 +519,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | File trong lab | Trên Akamai |
 | :-- | :-- |
 | Dòng `1700`, bật chặn | Chuyển từng attack group từ Alert sang Deny |
-| Ngoại lệ `1301`, `1302` | Ngoại lệ của attack group, hoặc của từng luật nếu có Advanced Security Management |
+| Ngoại lệ `1301`, `1302` | Ngoại lệ của attack group (giới hạn theo đường dẫn cần advanced exception), hoặc của từng luật nếu có Advanced Security Management |
 | Luật `1400` và `van-phong.txt` | Custom rule và client list |
 | `toc-do.conf` | Rate policy |
 | Nhóm luật `16xx` | API request constraints |
@@ -527,7 +527,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | `nap` | Kích hoạt trên Staging, rồi trên Production |
 | `cham.sh` | Bộ đề riêng của bạn, chạy lại sau mỗi lần đổi |
 
-Lab nạp mọi thứ trong vài giây, và chặn ngay. Trên hệ thống thật, mỗi lớp đi qua ba chặng: Staging, Production ở Alert, rồi Deny. Giữa hai chặng cuối là thời gian đọc log.
+Lab nạp mọi thứ trong vài giây, và chặn ngay. Trên hệ thống thật, lớp nào có Alert thì đi qua ba chặng: Staging, Production ở Alert, rồi Deny. Giữa hai chặng cuối là thời gian đọc log. Chặn theo IP, quốc gia hay ASN không có Alert, nên hãy đo trước bằng custom rule cùng điều kiện ở Alert, như bài 6.
 
 Staging không có lưu lượng thật của khách. Nó trả lời "cấu hình có chạy đúng ý không". Chỉ Alert trên Production mới trả lời "khách nào sẽ bị chặn nhầm".
 
@@ -535,7 +535,7 @@ Staging không có lưu lượng thật của khách. Nó trả lời "cấu hì
 
 Những câu này quyết định bạn làm được phần nào. Hãy hỏi trước khi lên lịch:
 
-1. Hợp đồng đang có những gì: App & API Protector, **Advanced Security Management**, Bot Manager Premier, API Security, Prolexic?
+1. Hợp đồng đang có những gì: App & API Protector, **Advanced Security Management**, Bot Manager hay Bot Manager Premier, API Security, Prolexic? Tài khoản đã bật **advanced exception** chưa?
 2. Dùng được Site Shield hay Origin IP ACL? Ai nhận thông báo đổi IP?
 3. mTLS tới máy chủ gốc có sẵn trong gói không?
 4. Muốn thử tải thì phải báo ai, trước bao lâu?
@@ -552,10 +552,10 @@ Tên menu có thể đổi. Chỉ làm với website bạn quản lý. Thứ t�
 | 1 | Liệt kê tên miền, đường dẫn, API, ai dùng, IP gốc | Trên giấy |
 | 2 | Hỏi đội tài khoản năm câu ở trên | Ngoài hệ thống |
 | 3 | Property: hostname, chứng chỉ, máy chủ gốc | Staging, rồi Production |
-| 4 | Security configuration, mọi thứ ở Alert | Staging, rồi Production |
+| 4 | Security configuration, các nhóm luật ở Alert, danh sách chặn IP để trống | Staging, rồi Production |
 | 5 | **Cho phép** dải IP của edge ở tường lửa, chưa chặn ai | Tường lửa |
 | 6 | Bật Site Shield hoặc Origin IP ACL, để edge chỉ gọi từ các dải đó | Property: Staging, rồi Production |
-| 7 | Đổi DNS để khách đi qua edge | DNS |
+| 7 | Hạ TTL từ trước như bài 2, rồi đổi DNS để khách đi qua edge | DNS |
 | 8 | Đọc log vài tuần, viết ngoại lệ hẹp | Log Production, thử ở Staging |
 | 9 | Chuyển từng attack group sang Deny | Staging, rồi Production |
 | 10 | Trang quản trị: client list và custom rule | Staging, Alert, rồi Deny |
@@ -567,6 +567,8 @@ Tên menu có thể đổi. Chỉ làm với website bạn quản lý. Thứ t�
 | 16 | Điền và diễn tập quy trình khi bị tấn công | Trên giấy |
 
 - **Bước 5, 6, 7 theo đúng thứ tự, rồi mới tới bước 14.** Chặn ở tường lửa khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website. Chặn khi chưa làm bước 6 cũng vậy: edge có thể gọi từ IP ngoài danh sách, và khách đi qua edge bị chặn theo.
+- Nếu hợp đồng có phần bot, để nó ở chế độ theo dõi từ bước 4, và chỉ siết sau bước 9, như bài 9.
+- Ở bước 10, mở custom rule xem ngày kết thúc và đặt lịch nhắc. Theo tài liệu API, mặc định luật chỉ hoạt động 30 ngày. Hết hạn thì luật ngừng chạy, và trang quản trị mở lại cho mọi người. Giữ sẵn một cách vào khác, phòng khi IP văn phòng đổi.
 - Ở bước 14, giữ nguyên đường quản trị như SSH hoặc VPN. Chọn giờ có người trực, giữ sẵn lệnh để mở lại. Ở bước 13, hay gặp đối tác, hệ thống giám sát, hoặc một tên miền chưa chuyển sang edge.
 - Nếu hợp đồng không có Site Shield lẫn Origin IP ACL, đừng tự đoán dải IP để chặn. Bỏ bước 5, 6, 13, 14 và hỏi đội tài khoản cách khoá khác, như mTLS.
 - Mạng Staging gọi về máy chủ gốc từ dải IP khác Production. Nếu còn cần thử ở Staging, tường lửa phải cho cả hai.

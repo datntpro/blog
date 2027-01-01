@@ -389,7 +389,9 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 ### Lỗi hay gặp
 
-**`Conflict. The container name … is already in use`, `network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: đồ của bài trước vẫn còn, và mạng cũ không kín. Đừng dùng lại. Vẫn ở trong `lab-bai-7`, chạy `docker rm -f lab-proxy lab-waf lab-web lab-khach lab-vanphong lab-bot`, rồi `docker network rm lab-edge`. Container nào không có thì bỏ qua. Sau đó chạy lại khối dựng lab từ dòng `ANH=` trở xuống.
+**`Conflict. The container name … is already in use`, `network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: đồ của bài trước vẫn còn, và mạng cũ không kín. Đừng dùng lại. Vẫn ở trong `lab-bai-7`, chạy `docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem`, rồi `docker network rm lab-edge`. Container nào không có thì bỏ qua. Sau đó chạy lại khối dựng lab từ dòng `ANH=` trở xuống.
+
+**`is not running` sau khi khởi động lại Docker**: các máy của lab đã dừng, và IP có thể đổi khi chạy lại. Dựng lại là nhanh nhất. Vẫn ở trong `lab-bai-7`, chạy `docker rm -f lab-waf lab-web lab-khach lab-vanphong lab-bot`, rồi `docker network rm lab-edge`, rồi khối dựng lab từ dòng `ANH=` trở xuống. Log cũ mất theo `lab-waf`, nên chạy lại từ đầu mục bạn đang làm dở.
 
 **Cổng 8080 bị chiếm**: không ảnh hưởng tới bài này, vì lab không mở cổng nào trên máy bạn. Số `8080` trong các lệnh là cổng bên trong mạng của lab. Nếu Docker vẫn báo lỗi cổng, bạn đang dùng lệnh dựng của bài trước.
 

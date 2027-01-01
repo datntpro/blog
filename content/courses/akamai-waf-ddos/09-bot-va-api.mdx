@@ -107,6 +107,18 @@ docker run -d --name lab-$may --network lab-edge \
 done
 ```
 
+Kiểm tra mạng có kín không:
+
+```bash wrap
+docker network inspect -f '{{.Internal}}' lab-edge
+```
+
+```text wrap
+true
+```
+
+Nếu in `false`, dừng lại và xem mục "Lỗi hay gặp".
+
 Tạo các lệnh ngắn:
 
 ```bash wrap
@@ -412,7 +424,7 @@ docker network rm lab-edge
 cd .. && rm -r lab-bai-9
 ```
 
-Bài 10 dự kiến dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
+Bài 10 dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
 
 ```bash wrap
 docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
@@ -420,10 +432,10 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 ### Lỗi hay gặp
 
-**`Conflict. The container name … is already in use`, hoặc `network with name lab-edge already exists`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-9`, chạy:
+**`Conflict. The container name … is already in use`, `network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-9`, chạy:
 
 ```bash wrap
-docker rm -f lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
 docker network rm lab-edge
 ```
 

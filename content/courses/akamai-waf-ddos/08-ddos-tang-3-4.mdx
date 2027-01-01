@@ -46,11 +46,13 @@ Khoá này **không** tạo tải tầng 3/4, kể cả trong lab. Nó dễ làm
 
 ## Lớp nào che tầng nào
 
+Phần này viết theo tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
 | Lớp | Che gì | Không che gì |
 | :-- | :-- | :-- |
 | Edge cùng App & API Protector | HTTP và HTTPS đi qua edge | Lưu lượng gửi thẳng tới IP máy chủ gốc |
 | Site Shield, Origin IP ACL | Cho biết edge gọi bạn từ dải IP nào, để tường lửa chặn phần còn lại | Đường truyền đã nghẽn trước tường lửa |
-| mTLS, header ký | Chứng minh bên gọi là edge dùng cấu hình của bạn | Tải tầng 3/4 |
+| mTLS (bên gọi cũng phải đưa chứng chỉ), header ký | Chứng minh bên gọi là edge dùng cấu hình của bạn | Tải tầng 3/4 |
 | Prolexic | Lưu lượng mạng tới IP của bạn, được lọc ở trung tâm của Akamai | Việc của WAF: xét nội dung từng request |
 | Shield NS53 | Máy chủ DNS của bạn | Website |
 
@@ -103,6 +105,18 @@ docker run -d --name lab-la --network lab-edge \
 --no-healthcheck --entrypoint sleep $ANH 86400
 ```
 
+Kiểm tra mạng có kín không:
+
+```bash wrap
+docker network inspect -f '{{.Internal}}' lab-edge
+```
+
+```text wrap
+true
+```
+
+Nếu in `false`, dừng lại và xem mục "Lỗi hay gặp".
+
 Tạo các lệnh ngắn:
 
 ```bash wrap
@@ -138,6 +152,7 @@ thu
 ```
 
 - `gui` gửi một request từ máy của người lạ. `thu` thử ba lối vào.
+- Trong kết quả ở dưới, XFF là viết tắt của `X-Forwarded-For`.
 - `cho` đợi WAF sẵn sàng. `nap` nạp lại cấu hình của máy chủ gốc.
 
 ### Đi vòng qua WAF
@@ -398,10 +413,10 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 ### Lỗi hay gặp
 
-**`Conflict. The container name … is already in use`, hoặc `network with name lab-edge already exists`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-8`, chạy:
+**`Conflict. The container name … is already in use`, `network with name lab-edge already exists`, hoặc kiểm tra mạng in `false`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-8`, chạy:
 
 ```bash wrap
-docker rm -f lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la
+docker rm -f lab-origin lab-production lab-staging lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
 docker network rm lab-edge
 ```
 
@@ -448,7 +463,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 - Cả hai trang đều ghi rõ: danh sách IP **không thay cho xác thực**.
 - **mTLS từ edge**: chứng chỉ do Akamai ký được tự xoay vòng. Chứng chỉ do bên thứ ba ký thì bạn tự gia hạn. Tài liệu khuyên máy chủ gốc tin theo CA, đừng ghim một chứng chỉ cụ thể, vì lần xoay vòng sau sẽ hỏng.
 - **Tin CA là nhận mọi thẻ CA đó ký.** Trong lab, `goc.crt` là chứng chỉ máy chủ nhưng đem làm thẻ vẫn được nhận. Với chứng chỉ do Akamai ký, CA được tạo riêng cho tài khoản của bạn. Với bên thứ ba, hãy dùng CA riêng. Nếu buộc phải dùng CA công cộng, máy chủ gốc phải kiểm tra thêm tên trong thẻ.
-- **Prolexic IP Protect**: DNS trỏ về IP ảo của Akamai. Trung tâm lọc bỏ gói xấu rồi chuyển phần sạch về máy bạn. Nó nhận cả TCP, UDP và vài giao thức khác như ICMP, GRE, nên che được dịch vụ không phải web. **Prolexic Routed** dùng BGP để dẫn lưu lượng, và hầm GRE để trả phần sạch về.
+- **Prolexic IP Protect**: DNS trỏ về IP ảo của Akamai. Trung tâm lọc bỏ gói xấu rồi chuyển phần sạch về máy bạn. Nó nhận cả TCP, UDP và vài giao thức khác như ICMP, GRE, nên che được dịch vụ không phải web. **Prolexic Routed** dùng BGP, giao thức các nhà mạng dùng để báo đường đi cho nhau, để dẫn lưu lượng. Phần sạch trả về qua hầm GRE, một đường nối riêng giữa hai mạng.
 - **Gói nào**: Prolexic là dịch vụ riêng, không phải một tính năng của App & API Protector. Các trang công khai đã đọc không nói Site Shield có sẵn trong gói nào. Hãy hỏi đội tài khoản.
 
 <Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
