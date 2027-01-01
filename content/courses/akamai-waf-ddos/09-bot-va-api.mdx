@@ -1,6 +1,520 @@
 ---
 title: "Bot và bảo vệ API"
+description: "Nhận ra bot qua nhiều dấu hiệu, xác minh bot tìm kiếm thật, chặn request API sai định dạng, và biết việc gì WAF không làm thay."
 order: 9
 lab: "Phân biệt bot, chặn request API sai định dạng"
-draft: true
+draft: false
+publishDate: 2027-01-02
+checkedDate: 2027-01-02
+sources:
+  - { title: "Akamai: về bot", url: "https://techdocs.akamai.com/cloud-security/docs/about-bots" }
+  - { title: "Akamai: các cách phát hiện bot", url: "https://techdocs.akamai.com/cloud-security/docs/detection-methods" }
+  - { title: "Akamai: xử lý bot có chủ đích", url: "https://techdocs.akamai.com/cloud-security/docs/handle-adversarial-bots" }
+  - { title: "Akamai: App & API Protector", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector" }
+  - { title: "Akamai: bảo vệ API", url: "https://techdocs.akamai.com/cloud-security/docs/apply-protections-to-your-api" }
+  - { title: "Akamai: dịch vụ API Security", url: "https://techdocs.akamai.com/cloud-security/docs/api-security-service" }
+  - { title: "Akamai: ràng buộc thân request API", url: "https://techdocs.akamai.com/api-definitions/docs/set-api-req-body-resource-constraints" }
+  - { title: "Akamai API: API request constraints", url: "https://techdocs.akamai.com/application-security/reference/get-api-request-constraints" }
+  - { title: "Akamai: API Discovery", url: "https://techdocs.akamai.com/api-definitions/docs/api-discovery-ov" }
+  - { title: "Google: xác minh request từ Google", url: "https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests" }
+  - { title: "OWASP API1:2023, phân quyền theo từng đối tượng", url: "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/" }
+  - { title: "RFC 9110: mã 405, 413, 415", url: "https://www.rfc-editor.org/rfc/rfc9110.html" }
 ---
+
+Sau bài 8, request chỉ còn vào được qua edge. Nhưng đi đúng cửa chưa chắc là khách. Bài này trả lời hai câu: **ai đang gửi**, và **gửi có đúng mẫu không**.
+
+## Bot không đồng nghĩa với xấu
+
+**Bot** là chương trình tự gửi request. Chia theo việc nó làm sẽ dễ xử lý hơn là chia tốt, xấu:
+
+| Loại | Ví dụ | Thường muốn |
+| :-- | :-- | :-- |
+| Giúp bạn | Bot tìm kiếm, giám sát website | Cho qua, sau khi xác minh |
+| Của đối tác | Đồng bộ giá, đơn hàng | Cho qua bằng khoá riêng |
+| Trung tính | Công cụ thu thập dữ liệu | Giới hạn tốc độ |
+| Gây hại | Dò mật khẩu, vét hàng | Chặn |
+
+## Bốn loại dấu hiệu
+
+1. **Lời tự khai**: header `User-Agent`. Ai cũng ghi được bất kỳ tên gì vào đó.
+2. **Sự khớp nhau**: tự nhận là Chrome mà thiếu thứ Chrome thường gửi khi mở trang thì đáng ngờ.
+3. **Nguồn gốc**: IP có thuộc về nơi nó tự nhận không.
+4. **Hành vi**: bao nhiêu trang, nhanh cỡ nào, có tải ảnh và CSS không, có chạy JavaScript không.
+
+Càng xuống dưới càng khó giả, nhưng cũng càng tốn công đo. Không dấu hiệu nào đủ để kết luận một mình.
+
+### Xác minh bot tìm kiếm thật
+
+Google mô tả hai cách. Cách thứ nhất là so IP với danh sách dải IP Google công bố. Cách thứ hai tra DNS hai chiều:
+
+1. Tra ngược từ IP ra tên. Tên phải thuộc `googlebot.com`, `google.com` hoặc `googleusercontent.com`.
+2. Tra xuôi từ tên đó ra IP. Kết quả phải đúng IP ban đầu.
+
+Phải làm cả hai bước. Chủ của một dải IP có thể đặt tên ngược tuỳ ý, nhưng không tạo được bản ghi xuôi trong tên miền của Google.
+
+Chạy thật ngày 02/01/2027, với một IP trong ví dụ của Google:
+
+```bash wrap
+echo "ngược, rồi xuôi:"
+dig -x 66.249.66.1 +short
+dig crawl-66-249-66-1.googlebot.com +short
+```
+
+```text wrap
+ngược, rồi xuôi:
+crawl-66-249-66-1.googlebot.com.
+66.249.66.1
+```
+
+Kết quả của bạn có thể khác nếu Google đổi IP. Tra DNS cho từng request thì chậm, nên hãy tra khi đọc log, hoặc dùng danh sách IP.
+
+<Practice kind="local" needs="chạy trong mạng Docker kín · cần Docker">
+
+## Lab trên máy bạn
+
+Lab dùng WAF mã nguồn mở với OWASP Core Rule Set, **không phải** sản phẩm bot hay API của Akamai. Có ba máy gửi request:
+
+- `lab-khach`: khách.
+- `lab-bot`: chương trình tự động.
+- `lab-timkiem`: đóng vai bot tìm kiếm thật. IP của nó đóng vai dải IP được công bố.
+
+Hai image tải về khoảng 50 MB, đã có nếu bạn giữ lại từ bài trước. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 02/01/2027 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng lab
+
+```bash wrap
+mkdir lab-bai-9 && cd lab-bai-9
+cat > web.conf <<'EOF'
+server {
+  listen 80;
+  default_type application/json;
+  charset utf-8;
+  location / { return 200 "trang\n"; }
+  location = /api/don-hang { return 201 "{\"ket_qua\":\"đã nhận\"}\n"; }
+  location = /api/don-hang/1001 { return 200 "{\"ma\":1001,\"chu\":\"an\"}\n"; }
+}
+EOF
+ANH=owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+docker network create --internal lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/web.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-waf --network lab-edge \
+-e BACKEND=http://lab-web:80 $ANH
+for may in khach bot timkiem; do
+docker run -d --name lab-$may --network lab-edge \
+--no-healthcheck --entrypoint sleep $ANH 86400
+done
+```
+
+Tạo các lệnh ngắn:
+
+```bash wrap
+ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "lab-$1"; }
+cho() {
+for i in $(seq 60); do
+docker exec lab-waf curl -sf -o /dev/null http://localhost:8080/healthz 2>/dev/null && return
+sleep 1
+done
+echo "lab-waf chưa lên, xem: docker logs lab-waf"
+}
+kichhoat() {
+docker cp "$1" lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf >/dev/null 2>&1 || { echo "không chép được $1, chưa đổi gì"; return 1; }
+docker exec lab-waf nginx -s reload 2>&1 | grep -E 'emerg|^Error'
+sleep 2
+}
+xem() { docker exec "lab-$1" curl -s -m 5 -o /dev/null -w "%{http_code} $2\n" "${@:3}" "http://lab-waf:8080/?ca=$2"; }
+soi() { docker logs lab-waf 2>/dev/null | sed -n 's/.*"uri":"\/?ca=\([a-z-]*\)".*"messages":\[{"message":"\([a-z-]*\)".*/\1: \2/p'; }
+cho
+```
+
+- `xem` gửi một request, `?ca=` là tên để dễ tìm trong log.
+- `soi` đọc log của WAF, in tên ca và luật đã khớp.
+
+### Ba luật nhận ra bot, chỉ ghi log
+
+```bash wrap
+ip timkiem > tim-kiem.txt
+docker cp -q tim-kiem.txt lab-waf:/etc/modsecurity.d/tim-kiem.txt
+cat > bot.conf <<'EOF'
+SecRule REQUEST_HEADERS:User-Agent "@rx ^(curl|python-requests|wget)" "id:1501,phase:1,pass,t:none,t:lowercase,log,msg:'cong-cu'"
+SecRule REQUEST_HEADERS:User-Agent "@contains chrome/" "id:1502,phase:1,pass,t:none,t:lowercase,log,msg:'chrome-thieu-header',chain"
+  SecRule &REQUEST_HEADERS:Accept-Language "@eq 0" "t:none"
+SecRule REQUEST_HEADERS:User-Agent "@contains googlebot" "id:1503,phase:1,pass,t:none,t:lowercase,log,msg:'googlebot-gia',chain"
+  SecRule REMOTE_ADDR "!@ipMatchFromFile /etc/modsecurity.d/tim-kiem.txt" "t:none"
+EOF
+kichhoat bot.conf
+```
+
+- `1501`: lời tự khai là một công cụ.
+- `1502`: tự nhận là Chrome nhưng thiếu `Accept-Language`.
+- `1503`: tự nhận là Googlebot nhưng IP không có trong danh sách.
+
+Gửi sáu request:
+
+```bash wrap
+CHROME='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+GOOGLE='Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+xem khach khach-that -A "$CHROME" -H 'Accept-Language: vi'
+xem bot curl
+xem bot chrome-gia -A "$CHROME"
+xem bot google-gia -A "$GOOGLE"
+xem timkiem google-that -A "$GOOGLE"
+xem bot chep-du -A "$CHROME" -H 'Accept-Language: vi'
+```
+
+```text wrap
+200 khach-that
+200 curl
+200 chrome-gia
+200 google-gia
+200 google-that
+200 chep-du
+```
+
+Tất cả đều qua, vì luật chỉ ghi log. Xem log:
+
+```bash wrap
+soi
+```
+
+```text wrap
+curl: cong-cu
+chrome-gia: chrome-thieu-header
+google-gia: googlebot-gia
+```
+
+- Hai request cùng ghi Googlebot, khác nhau ở IP. Chỉ request giả bị ghi.
+- **`chep-du` không để lại dấu gì.** Nó gửi đúng các header mà luật nhìn vào. Luật dựa trên header chỉ bắt được bot không cố giấu.
+
+Cái giá nếu chuyển ba luật này sang chặn ngay:
+
+- `1501` chặn luôn công cụ giám sát và đối tác đang dùng `curl` hay Python.
+- `1502` có thể chặn ứng dụng nhúng trình duyệt, hoặc công cụ riêng tư bỏ bớt header.
+- `1503` chặn Googlebot thật khi Google thêm dải IP mà danh sách của bạn còn cũ. Website có thể biến mất khỏi kết quả tìm kiếm.
+
+Vì vậy hãy ghi log trước, xem ai bị dính, rồi mới chặn.
+
+### Nhìn hành vi
+
+Bot chép đủ header vẫn có thể lộ ở cách đi. Cho khách mở 3 trang, mỗi trang kèm một file CSS. Cho bot lấy 30 trang, không lấy gì khác:
+
+```bash wrap
+di() { docker exec "lab-$1" curl -s -o /dev/null -A "$CHROME" -H 'Accept-Language: vi' "http://lab-waf:8080$2"; }
+for i in 1 2 3; do
+di khach "/trang/$i"
+di khach "/css/$i.css"
+done
+for i in $(seq 30); do
+di bot "/trang/$i"
+done
+dem() { docker logs lab-waf 2>/dev/null | grep "^$(ip "$1") " | grep -c "GET /$2/"; }
+echo "máy: trang, css"
+for may in khach bot; do
+echo "$may: $(dem $may trang), $(dem $may css)"
+done
+```
+
+```text wrap
+máy: trang, css
+khach: 3, 3
+bot: 30, 0
+```
+
+Header giống hệt nhau, hành vi thì khác. Nhưng dấu hiệu này cũng có giới hạn:
+
+- Khách quay lại có thể đã lưu CSS trong trình duyệt, nên cũng không tải nữa.
+- Bot điều khiển một trình duyệt thật có thể tải đủ như người.
+- Bot chia việc cho nhiều IP thì mỗi IP chỉ có vài request.
+
+Muốn đi xa hơn phải kiểm tra trình duyệt bằng JavaScript và theo dõi hành vi trong thời gian dài. Lab này không có phần đó. Đó là phần các sản phẩm quản lý bot làm.
+
+### API: gửi có đúng mẫu không
+
+Ứng dụng di động và đối tác gọi API bằng chương trình, nên câu "có phải bot không" ít giúp ở đây. Câu tốt hơn là: request có đúng mẫu đã hẹn không.
+
+API của lab nhận đơn hàng. Mẫu đúng là `POST`, kiểu JSON, có đúng hai trường:
+
+- `ma`: chữ `SP` và 2 đến 6 chữ số.
+- `soluong`: số từ 1 đến 99.
+
+Xem WAF mặc định xử lý ra sao:
+
+```bash wrap
+JSON='Content-Type: application/json'
+TOT='{"ma":"SP01","soluong":2}'
+TO="{\"ma\":\"SP01\",\"soluong\":2,\"x\":\"$(printf '%02000d' 0)\"}"
+don() { docker exec lab-khach curl -s -m 5 -o /dev/null -w "%{http_code} $1\n" "${@:2}" http://lab-waf:8080/api/don-hang; }
+thudon() {
+don "đơn đúng" -H "$JSON" -d "$TOT"
+don "GET" -X GET
+don "DELETE" -X DELETE
+don "kiểu form" -d "ma=SP01&soluong=2"
+don "thân quá to" -H "$JSON" -d "$TO"
+don "JSON hỏng" -H "$JSON" -d '{"ma":'
+don "thiếu ma" -H "$JSON" -d '{"soluong":2}'
+don "số lượng -5" -H "$JSON" -d '{"ma":"SP01","soluong":-5}'
+don "thừa trường gia" -H "$JSON" -d '{"ma":"SP01","soluong":2,"gia":1}'
+don "số dạng chuỗi" -H "$JSON" -d '{"ma":"SP01","soluong":"2"}'
+}
+thudon
+```
+
+```text wrap
+201 đơn đúng
+201 GET
+403 DELETE
+201 kiểu form
+201 thân quá to
+400 JSON hỏng
+201 thiếu ma
+201 số lượng -5
+201 thừa trường gia
+201 số dạng chuỗi
+```
+
+Bộ luật mặc định chặn phương thức lạ và JSON hỏng. Nó không biết đơn hàng của bạn trông thế nào, nên số lượng `-5` vẫn qua. Trường thừa `gia` cũng đáng ngại: nếu ứng dụng lỡ nhận nó, khách tự đặt giá.
+
+### Viết mẫu thành luật
+
+```bash wrap
+cat > api.conf <<'EOF'
+SecRule REQUEST_FILENAME "!@rx ^/api/don-hang$" "id:1600,phase:1,pass,nolog,t:none,t:normalizePath,t:lowercase,skipAfter:HET_API"
+SecRule REQUEST_METHOD "!@streq POST" "id:1601,phase:1,deny,status:405,t:none,log,msg:'sai phuong thuc'"
+SecRule &REQUEST_HEADERS:Content-Type "!@eq 1" "id:1602,phase:1,deny,status:415,t:none,log,msg:'thieu kieu'"
+SecRule REQUEST_HEADERS:Content-Type "!@rx ^application/json(;\s*charset=utf-8)?$" "id:1603,phase:1,deny,status:415,t:none,t:lowercase,log,msg:'sai kieu'"
+SecRule REQUEST_HEADERS:Content-Length "@gt 1024" "id:1604,phase:1,deny,status:413,t:none,log,msg:'qua to'"
+SecMarker HET_API
+SecRule REQUEST_FILENAME "!@rx ^/api/don-hang$" "id:1610,phase:2,pass,nolog,t:none,t:normalizePath,t:lowercase,skipAfter:HET_LUOC_DO"
+SecRule REQBODY_ERROR "!@eq 0" "id:1611,phase:2,deny,status:400,t:none,log,msg:'JSON hong'"
+SecRule REQUEST_BODY_LENGTH "@gt 1024" "id:1612,phase:2,deny,status:413,t:none,log,msg:'qua to'"
+SecRule ARGS_NAMES "!@rx ^json\.(ma|soluong)$" "id:1613,phase:2,deny,status:400,t:none,log,msg:'truong la'"
+SecRule &ARGS:json.ma "!@eq 1" "id:1614,phase:2,deny,status:400,t:none,log,msg:'can mot ma'"
+SecRule &ARGS:json.soluong "!@eq 1" "id:1615,phase:2,deny,status:400,t:none,log,msg:'can mot soluong'"
+SecRule ARGS:json.ma "!@rx ^SP[0-9]{2,6}$" "id:1616,phase:2,deny,status:400,t:none,log,msg:'ma sai mau'"
+SecRule ARGS:json.soluong "!@rx ^[1-9][0-9]?$" "id:1617,phase:2,deny,status:400,t:none,log,msg:'soluong sai mau'"
+SecMarker HET_LUOC_DO
+EOF
+cat bot.conf api.conf > ca-hai.conf
+kichhoat ca-hai.conf
+thudon
+```
+
+```text wrap
+201 đơn đúng
+405 GET
+405 DELETE
+415 kiểu form
+413 thân quá to
+400 JSON hỏng
+400 thiếu ma
+400 số lượng -5
+400 thừa trường gia
+201 số dạng chuỗi
+```
+
+- Nhóm `1601` đến `1604` chỉ cần xem header, nên chặn trước khi đọc thân. `405` là sai phương thức, `415` là sai kiểu, `413` là quá to.
+- Nhóm `1611` đến `1617` đọc thân và so với mẫu. Thân gửi theo từng khúc không có `Content-Length`, nên kích thước được kiểm lần nữa ở `1612`.
+- Đây là cách làm **chỉ cho thứ đã biết là đúng**. Nó khác CRS, vốn tìm thứ đã biết là xấu.
+
+**Dòng cuối vẫn lọt.** `"2"` là chuỗi, không phải số, nhưng bộ luật này nhìn mọi giá trị như chữ nên không phân biệt được. Kiểm tra kiểu dữ liệu phải làm ở ứng dụng, hoặc ở công cụ đọc được lược đồ JSON đầy đủ.
+
+Giá phải trả và chỗ hở:
+
+- Lập trình viên thêm trường `ghichu` mà quên báo bạn, thì mọi đơn có trường đó nhận `400`. Mẫu phải đổi **trước** khi ứng dụng đổi.
+- Luật chỉ canh đúng một đường dẫn. Ứng dụng nào coi `/api/don-hang/` như `/api/don-hang` thì có lối bỏ qua mẫu:
+
+```bash wrap
+docker exec lab-khach curl -s -o /dev/null -w '%{http_code} thêm dấu /\n' \
+-H "$JSON" -d '{"soluong":-5}' http://lab-waf:8080/api/don-hang/
+```
+
+```text wrap
+200 thêm dấu /
+```
+
+Ở lab, máy chủ gốc coi đó là trang khác nên không hại gì. Trên hệ thống thật, hãy liệt kê mọi đường dẫn API và quyết định trước: đường dẫn không có trong danh sách thì cảnh báo hay chặn.
+
+### Đúng mẫu chưa chắc được phép
+
+Đơn `1001` là của `an`. Cho `binh` xem thử:
+
+```bash wrap
+xemdon() { docker exec lab-khach curl -s -b "nguoi=$1" -o /dev/null -w "%{http_code} $1 xem đơn của an\n" http://lab-waf:8080/api/don-hang/1001; }
+xemdon an
+xemdon binh
+```
+
+```text wrap
+200 an xem đơn của an
+200 binh xem đơn của an
+```
+
+Request của `binh` không có gì sai: đúng phương thức, đúng đường dẫn, không có ký tự lạ. WAF không biết đơn nào của ai. OWASP xếp lỗi này đứng đầu danh sách rủi ro API năm 2023, và khuyên kiểm tra quyền trong **mọi** hàm dùng mã do người dùng gửi để lấy dữ liệu.
+
+Sửa ở ứng dụng. Lab giả ứng dụng bằng một bảng quyền trong nginx:
+
+```bash wrap
+cat > web.conf <<'EOF'
+map "$cookie_nguoi:$uri" $duoc_xem {
+  default 0;
+  "an:/api/don-hang/1001" 1;
+}
+server {
+  listen 80;
+  default_type application/json;
+  charset utf-8;
+  location / { return 200 "trang\n"; }
+  location = /api/don-hang { return 201 "{\"ket_qua\":\"đã nhận\"}\n"; }
+  location = /api/don-hang/1001 {
+    if ($duoc_xem = 0) { return 403 "{\"loi\":\"không có quyền\"}\n"; }
+    return 200 "{\"ma\":1001,\"chu\":\"an\"}\n";
+  }
+}
+EOF
+docker restart lab-web >/dev/null
+sleep 2
+xemdon an
+xemdon binh
+```
+
+```text wrap
+200 an xem đơn của an
+403 binh xem đơn của an
+```
+
+Cookie `nguoi=an` chỉ để minh hoạ, ai cũng tự ghi được. Ứng dụng thật phải lấy danh tính từ phiên đăng nhập hoặc token đã kiểm chữ ký, rồi so với chủ của đơn.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-web lab-khach lab-bot lab-timkiem
+docker network rm lab-edge
+cd .. && rm -r lab-bai-9
+```
+
+Bài 10 dự kiến dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name … is already in use`, hoặc `network with name lab-edge already exists`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-9`, chạy:
+
+```bash wrap
+docker rm -f lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker network rm lab-edge
+```
+
+Container nào không có thì bỏ qua. Rồi chạy lại khối dựng lab từ dòng `ANH=` trở xuống.
+
+**`command not found` với `xem`, `soi`, `don` hoặc `kichhoat`**: bạn đã mở terminal mới. Chạy `cd` vào thư mục `lab-bai-9`, rồi chạy lại khối "Tạo các lệnh ngắn". Các biến `CHROME`, `GOOGLE`, `JSON`, `TOT`, `TO` cũng đã mất, nên chạy lại từ đầu khối có chúng.
+
+**`soi` không in gì**: luật chưa được nạp, hoặc chưa gửi request nào sau khi nạp. Chạy lại `kichhoat bot.conf`, gửi lại sáu request, rồi `soi`.
+
+**`soi` in mỗi dòng nhiều lần, hoặc `bot` đếm được 60**: bạn đã gửi nhiều lượt. Log cộng dồn từ lúc tạo `lab-waf`. Không sao.
+
+**`kichhoat` in dòng có `emerg`**: luật sai cú pháp, WAF giữ cấu hình cũ. Hay gặp nhất là một luật bị ngắt thành hai dòng khi chép. Chép lại cả khối.
+
+**`kichhoat` in `emerg` và nhắc tới `tim-kiem.txt`**: file chưa có trong `lab-waf`, thường vì bạn vừa tạo lại container. Chạy lại khối "Ba luật nhận ra bot" từ đầu.
+
+**`google-that` cũng bị ghi là `googlebot-gia`**: IP của `lab-timkiem` đã đổi, thường do khởi động lại Docker. Chạy lại khối "Ba luật nhận ra bot" để cập nhật danh sách. Log cũ vẫn còn, nên hãy xem dòng mới nhất. Đây cũng là chuyện xảy ra khi danh sách IP thật bị cũ.
+
+**In `000` hoặc `502`**: thường vì máy chủ gốc đang tắt. Chạy `docker start lab-web`, rồi `docker restart lab-waf` và `cho`.
+
+**Cổng 8080 bị chiếm**: không ảnh hưởng, lab không mở cổng nào trên máy bạn.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| Luật `1501`, ghi công cụ mình biết | Nhóm bot bạn tự đặt (custom category) |
+| Luật `1502`, header không khớp | Phát hiện kiểu "transparent" |
+| `tim-kiem.txt` | Danh mục bot Akamai đã xác minh, họ duy trì |
+| Đếm trang và CSS | Phát hiện theo hành vi, ở Bot Manager Premier |
+| `api.conf` | API request constraints |
+| Bảng quyền trong nginx | Vẫn là việc của ứng dụng |
+
+Tính năng nào ở gói nào, theo các trang đã đọc:
+
+| Cần gì | Sản phẩm |
+| :-- | :-- |
+| Xem và xử lý bot ở mức cơ bản | App & API Protector |
+| Điểm bot, phát hiện theo hành vi cho trang đăng nhập, thanh toán, API | Bot Manager Premier, mua thêm hoặc mua riêng |
+| Chống sao chép nội dung hàng loạt | Content Protector |
+| Áp WAF cho tên miền API | App & API Protector |
+| Ràng buộc phương thức, kiểu, kích thước, lược đồ | App & API Protector **kèm Advanced Security Management** |
+| Tìm API trên nhiều nền tảng, phân tích hành vi gọi API | API Security, dịch vụ riêng |
+
+Khác với lab:
+
+- **Điểm bot** là số từ 0 đến 100, càng cao càng giống bot. Bạn chia thành các mức phản ứng. Lab chỉ có khớp hoặc không. Tài liệu Bot Manager Premier khuyên bắt đầu bằng theo dõi vài tuần.
+- **Ràng buộc API** khai báo bằng định nghĩa API, không viết từng luật. Có giới hạn kích thước thân, độ sâu, độ dài chuỗi, khoảng giá trị số. Hành động là cảnh báo, chặn, hoặc không làm gì.
+- **API Discovery** gợi ý các API thấy trong một mẫu lưu lượng. Mẫu không phải toàn bộ, nên đừng coi đó là danh sách đầy đủ.
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Tên menu có thể đổi.
+
+1. Hỏi đội tài khoản: hợp đồng có Bot Manager, Advanced Security Management, API Security không.
+2. Bật phần bot ở chế độ theo dõi. Xem nhóm nào đang vào website.
+3. Cho qua bot đã xác minh mà bạn cần. Đặt nhóm riêng cho đối tác và công cụ giám sát của mình.
+4. Chọn đường dẫn quan trọng nhất, thường là đăng nhập. Siết ở đó trước.
+5. Với API: thêm tên miền API vào policy bảo vệ.
+6. Nếu có Advanced Security Management: khai báo đường dẫn, phương thức, kiểu và mẫu thân. Để hành động là Alert.
+7. Đối chiếu cảnh báo với đội ứng dụng. Sửa mẫu, rồi mới chuyển sang Deny. Thử trên Staging trước.
+8. Thoả thuận với đội ứng dụng: API đổi thì mẫu đổi trước.
+
+</Practice>
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/bot-va-api/1"
+	question="Một request ghi User-Agent là Googlebot. Việc nào xác minh được?"
+	options={["Xem User-Agent viết đúng chính tả không", "Tra ngược IP ra tên, rồi tra xuôi tên đó về đúng IP", "Xem nó có gửi Accept-Language không"]}
+	answer={1}
+	explain="User-Agent ai cũng ghi được. Cần cả hai chiều DNS, hoặc so với dải IP Google công bố."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bot-va-api/2"
+	question="Trong lab, vì sao chep-du không bị luật nào ghi lại?"
+	options={["Nó gửi đủ các header mà luật nhìn vào", "WAF đang tắt", "Nó dùng IP của khách"]}
+	answer={0}
+	explain="Luật dựa trên header chỉ bắt được bot không cố giấu. Cần thêm dấu hiệu về hành vi."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bot-va-api/3"
+	question="Đội ứng dụng thêm trường ghichu vào đơn hàng mà không báo. Điều gì xảy ra với api.conf?"
+	options={["WAF tự học trường mới", "Không có gì, vì trường đó vô hại", "Đơn có ghichu nhận 400"]}
+	answer={2}
+	explain="Luật chỉ cho các trường đã khai báo. Hãy đổi mẫu trước khi đổi ứng dụng."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bot-va-api/4"
+	question="Bình xem được đơn hàng của An bằng một request đúng mẫu. Sửa ở đâu?"
+	options={["Ở ứng dụng, kiểm tra người gọi có quyền với đơn đó", "Ở WAF, thêm luật chặn số 1001", "Ở DNS"]}
+	answer={0}
+	explain="WAF không biết đơn nào của ai. Ứng dụng phải kiểm tra quyền mỗi lần lấy dữ liệu theo mã do người dùng gửi."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bot-va-api/5"
+	question="Theo tài liệu đã đọc, muốn dùng API request constraints thì App & API Protector cần kèm gì?"
+	options={["Prolexic", "Advanced Security Management", "Content Protector"]}
+	answer={1}
+	explain="Gói cơ bản vẫn áp được WAF cho tên miền API. Phần ràng buộc mẫu cần thêm Advanced Security Management."
+/>
+
+Bạn đã có đủ từng mảnh: luật, ngưỡng, khoá máy chủ gốc, bot và API. Bài 10 ghép chúng lại để bảo vệ một website từ đầu đến cuối (sắp có).

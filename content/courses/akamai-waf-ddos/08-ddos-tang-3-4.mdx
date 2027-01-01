@@ -1,6 +1,577 @@
 ---
 title: "DDoS tầng 3/4: che máy chủ gốc, Prolexic, quy trình khi bị tấn công"
+description: "Khoá máy chủ gốc bằng danh sách IP và mTLS, biết Site Shield, Prolexic che tầng nào, và có sẵn quy trình khi bị DDoS."
 order: 8
 lab: "Khoá máy chủ gốc"
-draft: true
+draft: false
+publishDate: 2027-01-02
+checkedDate: 2027-01-02
+sources:
+  - { title: "Akamai: Site Shield", url: "https://techdocs.akamai.com/site-shield/docs/welcome-site-shield" }
+  - { title: "Akamai: cập nhật tường lửa theo Site Shield", url: "https://techdocs.akamai.com/site-shield/docs/updating-your-firewall-and-acknowledging-address-changes" }
+  - { title: "Akamai: Site Shield Stable CIDRs", url: "https://techdocs.akamai.com/site-shield/docs/site-shield-stable-cidrs-overview" }
+  - { title: "Akamai: Origin IP ACL", url: "https://techdocs.akamai.com/origin-ip-acl/docs/welcome" }
+  - { title: "Akamai: Origin IP ACL, lưu ý và giới hạn", url: "https://techdocs.akamai.com/origin-ip-acl/docs/recommendations-and-caveats" }
+  - { title: "Akamai: mTLS từ edge tới máy chủ gốc", url: "https://techdocs.akamai.com/property-mgr/docs/mtls-origin-keystore" }
+  - { title: "Akamai: loại chứng chỉ trong mTLS Origin Keystore", url: "https://techdocs.akamai.com/mtls-origin-keystore/docs/key-concepts-and-terms" }
+  - { title: "Akamai: nên tin CA, không ghim chứng chỉ", url: "https://techdocs.akamai.com/mtls-origin-keystore/docs/best-practices" }
+  - { title: "Akamai: Signature Header Authentication", url: "https://techdocs.akamai.com/property-mgr/docs/origin-charac" }
+  - { title: "Akamai API: Prolexic IP Protect", url: "https://techdocs.akamai.com/ip-protect/reference/api-concepts" }
+  - { title: "Akamai API: Prolexic Analytics, Routed 3.0", url: "https://techdocs.akamai.com/prolexic/reference/api-concepts" }
+  - { title: "Akamai: Shield NS53 cho máy chủ DNS", url: "https://techdocs.akamai.com/edge-dns/docs/shield-dns-proxy" }
+  - { title: "NCSC (Anh): ứng phó tấn công từ chối dịch vụ", url: "https://www.ncsc.gov.uk/collection/denial-service-dos-guidance-collection/a-minimal-denial-of-service-response-plan" }
+  - { title: "nginx: ssl_verify_client", url: "https://nginx.org/en/docs/http/ngx_http_ssl_module.html" }
+  - { title: "nginx: allow và deny", url: "https://nginx.org/en/docs/http/ngx_http_access_module.html" }
 ---
+
+Bảy bài trước đều dựa vào một điều: request phải đi qua edge. Bài 1 đã cho thấy ai gọi thẳng máy chủ gốc thì WAF không thấy gì. Bài này đóng lối đó, rồi nói về kiểu tấn công không cần gửi request nào.
+
+## Tầng 3/4 là gì
+
+Bài 7 nói về tầng 7, nơi có HTTP. Bên dưới nó là:
+
+- **Tầng 3**: gói tin và địa chỉ IP.
+- **Tầng 4**: kết nối, tức TCP và UDP.
+
+Tấn công ở đây nhắm vào đường truyền và thiết bị mạng, không nhắm vào trang web:
+
+- **Làm nghẽn đường truyền**: gửi nhiều dữ liệu hơn đường mạng chứa được. Gói bị bỏ trước khi tới máy chủ, nên chỉnh gì trên máy chủ cũng không giúp.
+- **Làm cạn bảng kết nối**: ví dụ mở dở rất nhiều kết nối TCP, để tường lửa hay máy chủ phải nhớ hết.
+- **Phản xạ**: gửi câu hỏi tới máy chủ của người khác, ghi IP nguồn là nạn nhân. Câu trả lời dồn về nạn nhân. Làm được vì UDP không kiểm tra IP nguồn.
+
+Vì IP nguồn có thể giả, chặn từng IP ít tác dụng với nhóm này. Cần một mạng đủ lớn đứng trước để hứng và lọc.
+
+Khoá này **không** tạo tải tầng 3/4, kể cả trong lab. Nó dễ làm nghẽn mạng thật của bạn và của người khác, mà không dạy thêm được gì về cách phòng.
+
+## Lớp nào che tầng nào
+
+| Lớp | Che gì | Không che gì |
+| :-- | :-- | :-- |
+| Edge cùng App & API Protector | HTTP và HTTPS đi qua edge | Lưu lượng gửi thẳng tới IP máy chủ gốc |
+| Site Shield, Origin IP ACL | Cho biết edge gọi bạn từ dải IP nào, để tường lửa chặn phần còn lại | Đường truyền đã nghẽn trước tường lửa |
+| mTLS, header ký | Chứng minh bên gọi là edge dùng cấu hình của bạn | Tải tầng 3/4 |
+| Prolexic | Lưu lượng mạng tới IP của bạn, được lọc ở trung tâm của Akamai | Việc của WAF: xét nội dung từng request |
+| Shield NS53 | Máy chủ DNS của bạn | Website |
+
+Khi tên miền trỏ về edge, gói rác nhắm vào tên miền rơi vào mạng của Akamai, không tới máy bạn. Đó là hệ quả của DNS. Nhưng nếu kẻ tấn công biết IP máy chủ gốc, họ bỏ qua tên miền.
+
+IP gốc hay lộ qua bản ghi DNS cũ, tên miền phụ không đi qua edge, email gửi từ chính máy chủ, hoặc trang báo lỗi. Vì vậy hãy coi IP gốc là thứ **có thể bị biết**, và khoá nó lại.
+
+<Practice kind="local" needs="chạy trong mạng Docker kín · cần Docker">
+
+## Lab trên máy bạn
+
+Lab dùng nginx và WAF mã nguồn mở, **không phải** phần mềm của Akamai. Có bốn máy:
+
+- `lab-web`: máy chủ gốc.
+- `lab-waf`: đóng vai edge.
+- `lab-waf-2`: một edge nữa, cùng cấu hình, khác IP.
+- `lab-la`: người lạ, biết địa chỉ máy chủ gốc.
+
+Mọi khoá đều đặt trong container, không đổi tường lửa của máy bạn. Mạng của lab là mạng kín và không mở cổng nào.
+
+Hai image tải về khoảng 50 MB, đã có nếu bạn giữ lại từ bài trước. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 02/01/2027 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng lab
+
+```bash wrap
+mkdir lab-bai-8 && cd lab-bai-8
+mkdir goc
+cat > goc/default.conf <<'EOF'
+server {
+  listen 80;
+  include /etc/nginx/conf.d/khoa.inc;
+  location / {
+    root /usr/share/nginx/html;
+    try_files $uri /index.html;
+  }
+}
+EOF
+echo '# chưa khoá' > goc/khoa.inc
+ANH=owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+docker network create --internal lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/goc":/etc/nginx/conf.d:ro nginx:1.30.9-alpine-slim
+for may in waf waf-2; do
+docker run -d --name lab-$may --network lab-edge \
+-e BACKEND=http://lab-web:80 $ANH
+done
+docker run -d --name lab-la --network lab-edge \
+--no-healthcheck --entrypoint sleep $ANH 86400
+```
+
+Tạo các lệnh ngắn:
+
+```bash wrap
+ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "lab-$1"; }
+gui() { docker exec lab-la curl -s -k -m 5 -o /dev/null -w "%{http_code} $1\n" "${@:3}" "$2"; }
+cho() {
+docker inspect "lab-$1" >/dev/null 2>&1 || { echo "không có lab-$1"; return; }
+for i in $(seq 60); do
+docker exec "lab-$1" curl -sf -o /dev/null http://localhost:8080/healthz 2>/dev/null && return
+sleep 1
+done
+echo "lab-$1 chưa lên, xem: docker logs lab-$1"
+}
+nap() {
+docker exec lab-web nginx -t 2>&1 | grep emerg && return 1
+docker exec lab-web nginx -s reload 2>/dev/null
+sleep 2
+}
+thu() {
+gui "qua WAF" http://lab-waf:8080/
+gui "qua WAF 2" http://lab-waf-2:8080/
+gui "gọi thẳng" http://lab-web/
+}
+cho waf
+cho waf-2
+thu
+```
+
+```text wrap
+200 qua WAF
+200 qua WAF 2
+200 gọi thẳng
+```
+
+- `gui` gửi một request từ máy của người lạ. `thu` thử ba lối vào.
+- `cho` đợi WAF sẵn sàng. `nap` nạp lại cấu hình của máy chủ gốc.
+
+### Đi vòng qua WAF
+
+```bash wrap
+XAU='/?file=../../etc/passwd'
+gui "xấu, qua WAF" "http://lab-waf:8080$XAU"
+gui "xấu, gọi thẳng" "http://lab-web$XAU"
+```
+
+```text wrap
+403 xấu, qua WAF
+200 xấu, gọi thẳng
+```
+
+Cùng một request xấu. Mọi luật, ngưỡng và ngoại lệ của bảy bài trước không có tác dụng ở dòng thứ hai.
+
+### Khoá thứ nhất: danh sách IP
+
+Máy chủ gốc chỉ nhận request từ IP của `lab-waf`:
+
+```bash wrap
+printf 'allow %s;\ndeny all;\n' "$(ip waf)" > goc/khoa.inc
+nap
+thu
+gui "thẳng, giả XFF" http://lab-web/ -H "X-Forwarded-For: $(ip waf)"
+```
+
+```text wrap
+200 qua WAF
+403 qua WAF 2
+403 gọi thẳng
+403 thẳng, giả XFF
+```
+
+Người lạ hết đường gọi thẳng. Giả `X-Forwarded-For` cũng vô ích, vì nginx xét IP của kết nối, như ở bài 6.
+
+Nhưng nhìn dòng thứ hai: khách hợp lệ đi qua `lab-waf-2` cũng bị chặn. Đó là điều xảy ra khi **edge dùng IP mới mà danh sách của bạn còn cũ**. Website sập một phần, dù không ai tấn công. Thêm IP mới vào:
+
+```bash wrap
+printf 'allow %s;\nallow %s;\ndeny all;\n' "$(ip waf)" "$(ip waf-2)" > goc/khoa.inc
+nap
+thu
+```
+
+```text wrap
+200 qua WAF
+200 qua WAF 2
+403 gọi thẳng
+```
+
+Bài học: thêm IP mới **trước** khi edge bắt đầu dùng nó. Phải có người nhận thông báo đổi IP và có hạn để làm.
+
+### Khoá này dừng ở đâu
+
+```bash wrap
+docker exec lab-la nc -z -w 2 lab-web 80 && echo "kết nối TCP vẫn mở"
+```
+
+```text wrap
+kết nối TCP vẫn mở
+```
+
+Mã `403` do nginx trả. Nghĩa là gói tin đã tới, kết nối đã mở, và máy chủ đã tốn công. Với tải tầng 3/4, khoá ở đây là quá muộn. Trên hệ thống thật, danh sách IP nên nằm ở tường lửa của nhà cung cấp, trước máy chủ. Ngay cả vậy, đường truyền vẫn có thể nghẽn ở phía trước tường lửa.
+
+### Dải IP rộng thì sao
+
+Để khỏi cập nhật nhiều, có người cho phép cả dải lớn:
+
+```bash wrap
+DAI=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' lab-edge)
+printf 'allow %s;\ndeny all;\n' "$DAI" > goc/khoa.inc
+nap
+thu
+```
+
+```text wrap
+200 qua WAF
+200 qua WAF 2
+200 gọi thẳng
+```
+
+Người lạ cũng ở trong dải đó, nên vào được. Dải càng rộng, càng nhiều máy không phải edge của bạn nằm trong đó. IP chỉ nói "đến từ đâu", không nói "là ai". Cần thêm một khoá.
+
+### Khoá thứ hai: mTLS
+
+Với HTTPS thường, chỉ máy chủ đưa chứng chỉ. Với **mTLS**, bên gọi cũng phải đưa chứng chỉ, như một tấm thẻ. Máy chủ gốc chỉ nhận thẻ do đúng nơi cấp mà nó tin. Nơi cấp gọi là **CA**.
+
+Tạo một CA riêng của lab, rồi cấp thẻ. Thẻ `gia` là thẻ người lạ tự làm. Thẻ `cu` đã hết hạn.
+
+```bash wrap
+ANH=owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+mkdir the
+cat > the/tao.sh <<'EOF'
+tao() { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes "$@" 2>/dev/null; }
+cap() { tao -CA ca.crt -CAkey ca.key -addext basicConstraints=critical,CA:FALSE "$@"; }
+tao -days 30 -subj "/CN=CA cua lab" -keyout ca.key -out ca.crt
+cap -days 30 -subj /CN=lab-web -addext subjectAltName=DNS:lab-web -keyout goc.key -out goc.crt
+cap -days 30 -subj /CN=edge -keyout edge.key -out edge.crt
+cap -not_before 20260101000000Z -not_after 20260201000000Z -subj /CN=edge -keyout cu.key -out cu.crt
+tao -days 30 -subj /CN=edge -keyout gia.key -out gia.crt
+chmod 644 *.key
+EOF
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/the":/the -w /the --entrypoint sh $ANH tao.sh
+ls the/*.crt
+```
+
+```text wrap
+the/ca.crt
+the/cu.crt
+the/edge.crt
+the/gia.crt
+the/goc.crt
+```
+
+`chmod 644` để container của lab đọc được khoá. Trên hệ thống thật, khoá riêng chỉ chương trình cần dùng mới được đọc.
+
+Giờ đổi máy chủ gốc sang HTTPS và bắt buộc có thẻ. Dựng lại `lab-waf` với thẻ `edge`:
+
+```bash wrap
+mkdir goc/the edge
+cp the/ca.crt the/goc.crt the/goc.key goc/the/
+cp the/ca.crt the/edge.crt the/edge.key edge/
+cat > goc/default.conf <<'EOF'
+server {
+  listen 443 ssl;
+  ssl_certificate /etc/nginx/conf.d/the/goc.crt;
+  ssl_certificate_key /etc/nginx/conf.d/the/goc.key;
+  ssl_client_certificate /etc/nginx/conf.d/the/ca.crt;
+  ssl_verify_client on;
+  include /etc/nginx/conf.d/khoa.inc;
+  location / {
+    root /usr/share/nginx/html;
+    try_files $uri /index.html;
+  }
+}
+EOF
+nap
+docker rm -f lab-waf lab-waf-2
+docker run -d --name lab-waf --network lab-edge \
+-v "$PWD/edge":/the:ro -e BACKEND=https://lab-web \
+-e PROXY_SSL=on -e PROXY_SSL_VERIFY=on \
+-e PROXY_SSL_SERVER_NAME=on \
+-e PROXY_SSL_CA_CERT_FILE=/the/ca.crt \
+-e PROXY_SSL_CERT_FILE=/the/edge.crt \
+-e PROXY_SSL_CERT_KEY_FILE=/the/edge.key $ANH
+cho waf
+```
+
+Dải IP rộng vẫn đang mở. Đưa các thẻ cho người lạ rồi thử:
+
+```bash wrap
+for the in gia edge; do
+docker cp -q the/$the.crt lab-la:/tmp/
+docker cp -q the/$the.key lab-la:/tmp/
+done
+thuthe() {
+gui "qua WAF" http://lab-waf:8080/
+gui "không thẻ" https://lab-web/
+gui "thẻ tự làm" https://lab-web/ --cert /tmp/gia.crt --key /tmp/gia.key
+gui "thẻ bị lộ" https://lab-web/ --cert /tmp/edge.crt --key /tmp/edge.key
+}
+thuthe
+```
+
+```text wrap
+200 qua WAF
+400 không thẻ
+400 thẻ tự làm
+200 thẻ bị lộ
+```
+
+- Không có thẻ thì bị từ chối, dù IP nằm trong dải cho phép.
+- Thẻ tự làm ghi cùng tên `edge` nhưng không do CA của lab cấp, nên vô dụng.
+- **Thẻ bị lộ thì vào được.** mTLS chỉ mạnh bằng cách bạn giữ khoá riêng.
+
+### Hai khoá cùng lúc
+
+Thu danh sách IP về đúng một máy:
+
+```bash wrap
+printf 'allow %s;\ndeny all;\n' "$(ip waf)" > goc/khoa.inc
+nap
+thuthe
+```
+
+```text wrap
+200 qua WAF
+400 không thẻ
+400 thẻ tự làm
+403 thẻ bị lộ
+```
+
+Giờ có thẻ lộ cũng chưa đủ, phải đứng đúng chỗ nữa. Mỗi khoá đỡ cho điểm yếu của khoá kia.
+
+### Cái giá: thẻ hết hạn
+
+```bash wrap
+cp the/cu.crt edge/edge.crt
+cp the/cu.key edge/edge.key
+docker exec lab-waf nginx -s reload 2>/dev/null
+sleep 2
+gui "qua WAF" http://lab-waf:8080/
+```
+
+```text wrap
+400 qua WAF
+```
+
+Khách thật nhận lỗi, dù website không hỏng gì. Quên gia hạn thẻ là tự làm sập mình. Trả thẻ đúng về:
+
+```bash wrap
+cp the/edge.crt the/edge.key edge/
+docker exec lab-waf nginx -s reload 2>/dev/null
+sleep 2
+gui "qua WAF" http://lab-waf:8080/
+```
+
+```text wrap
+200 qua WAF
+```
+
+### Nếu không dùng được mTLS
+
+Cách nhẹ hơn là **header bí mật**: edge gắn thêm một chuỗi dài, máy chủ gốc chỉ nhận request có chuỗi đó. Dễ làm, nhưng chuỗi cố định đi kèm mọi request. Nó có thể lộ qua log, trang gỡ lỗi, hoặc một bên thứ ba nhận request. Ai có chuỗi là vào được. Nếu dùng, chỉ gửi qua HTTPS, xoá khỏi log, và đổi định kỳ.
+
+Header **có chữ ký** tốt hơn, vì khoá bí mật không đi theo request.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-waf-2 lab-web lab-la
+docker network rm lab-edge
+cd .. && rm -r lab-bai-8
+```
+
+Bài 9 dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name … is already in use`, hoặc `network with name lab-edge already exists`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-8`, chạy:
+
+```bash wrap
+docker rm -f lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la
+docker network rm lab-edge
+```
+
+Container nào không có thì bỏ qua. Rồi chạy lại khối dựng lab từ dòng `ANH=` trở xuống.
+
+**`command not found` với `gui`, `thu` hoặc `nap`**: bạn đã mở terminal mới. Chạy `cd` vào thư mục `lab-bai-8`, rồi chạy lại khối "Tạo các lệnh ngắn". Nếu đã làm tới phần mTLS, nó báo `không có lab-waf-2` và in `000` ở hai dòng cuối. Như vậy là đúng, vì `lab-waf-2` và cổng 80 không còn. Chạy lại khối có `thuthe` để thử tiếp.
+
+**Khối đổi sang HTTPS báo `'docker run' requires at least 1 argument`**: biến `ANH` trống vì bạn đã mở terminal mới. Chạy lại khối "Tạo các lệnh ngắn", rồi dòng `ANH=…` ở đầu khối tạo thẻ, rồi khối đổi sang HTTPS. Thư mục đã có thì bỏ qua thông báo của `mkdir`.
+
+**`qua WAF` in `403` sau khi khởi động lại Docker**: IP của `lab-waf` có thể đã đổi, giống chuyện edge đổi IP. Bật lại theo thứ tự, rồi ghi lại danh sách. Nếu chưa tới phần mTLS, thêm `waf-2` vào sau `waf` ở dòng đầu:
+
+```bash wrap
+for may in web waf la; do
+docker restart lab-$may
+done
+cho waf
+printf 'allow %s;\ndeny all;\n' "$(ip waf)" > goc/khoa.inc
+nap
+```
+
+**`qua WAF` in `000`**: `lab-web` đang tắt, WAF chờ mãi không thấy trả lời. Chạy `docker start lab-web`. Nếu nó tắt ngay, xem `docker logs --tail 5 lab-web`.
+
+**`qua WAF` in `502`**: thường vì máy chủ gốc đã sang HTTPS mà `lab-waf` vẫn gọi cổng 80. Chạy lại khối đổi sang HTTPS từ đầu.
+
+**Cổng 8080 bị chiếm**: không ảnh hưởng, lab không mở cổng nào trên máy bạn.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| IP của `lab-waf` trong `khoa.inc` | Danh sách của Site Shield hoặc Origin IP ACL, đặt ở tường lửa của bạn |
+| `lab-waf-2` có IP mới | Thông báo đổi dải IP, phải cập nhật tường lửa |
+| Cho phép cả dải rộng | Stable CIDRs: dải lớn, ít đổi |
+| Thẻ `edge` | Chứng chỉ trong mTLS Origin Keystore |
+| Header có chữ ký | Akamai Signature Header Authentication |
+
+- **Site Shield** đưa request về máy chủ gốc qua một tập dải IP cho trước. Bạn tự cho phép các dải đó ở tường lửa, rồi vào Control Center xác nhận. Tài liệu cảnh báo: chậm cập nhật thì có thể chạy chậm, hở cửa, thậm chí website ngừng phục vụ.
+- **Stable CIDRs** dùng dải lớn để ít phải cập nhật. Đổi lại, tài liệu nói các dải này dùng chung với nhiều dịch vụ khác, và khuyên kèm xác thực như header ký hoặc mTLS. Đó chính là bước "dải rộng" của lab.
+- **Origin IP ACL** là một danh sách nhỏ và ổn định, dùng với các sản phẩm phân phối như Ion, Dynamic Site Accelerator, API Acceleration. Trang lưu ý ghi: không dùng cho máy chủ gốc ở Trung Quốc.
+- Cả hai trang đều ghi rõ: danh sách IP **không thay cho xác thực**.
+- **mTLS từ edge**: chứng chỉ do Akamai ký được tự xoay vòng. Chứng chỉ do bên thứ ba ký thì bạn tự gia hạn. Tài liệu khuyên máy chủ gốc tin theo CA, đừng ghim một chứng chỉ cụ thể, vì lần xoay vòng sau sẽ hỏng.
+- **Prolexic IP Protect**: DNS trỏ về IP ảo của Akamai. Trung tâm lọc bỏ gói xấu rồi chuyển phần sạch về máy bạn. Nó nhận cả TCP, UDP và vài giao thức khác như ICMP, GRE, nên che được dịch vụ không phải web. **Prolexic Routed** dùng BGP để dẫn lưu lượng, và hầm GRE để trả phần sạch về.
+- **Gói nào**: Prolexic là dịch vụ riêng, không phải một tính năng của App & API Protector. Các trang công khai đã đọc không nói Site Shield có sẵn trong gói nào. Hãy hỏi đội tài khoản.
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Tên menu có thể đổi. Làm sai thứ tự là tự chặn website của mình.
+
+1. Liệt kê mọi tên miền và dịch vụ đang dùng IP máy chủ gốc, kể cả email và hệ thống giám sát.
+2. Chọn Site Shield hoặc Origin IP ACL. Lấy danh sách dải IP.
+3. **Thêm** các dải đó vào tường lửa, chưa chặn gì. Thêm cả dải của mạng Staging nếu bạn cần thử.
+4. Bật tính năng trong cấu hình phân phối, qua Staging rồi Production.
+5. Xem log máy chủ gốc vài ngày. Còn ai gọi từ ngoài các dải đó thì tìm hiểu là ai.
+6. Chặn phần còn lại. Chọn giờ có người trực, giữ sẵn lệnh để mở lại.
+7. Bật mTLS. Tài liệu chỉ cách làm: để **Require client authentication** ở Off, cấu hình máy chủ gốc, rồi mới bật On.
+8. Đăng ký nhận thông báo đổi IP, gửi về một hộp thư chung, không phải của một người.
+9. Nếu IP gốc từng lộ, xin IP mới **sau khi** đã khoá xong.
+
+</Practice>
+
+## Quy trình khi bị tấn công
+
+Chép phần này ra tài liệu của đội và điền trước. Khung ba việc khi bị tấn công lấy từ hướng dẫn của NCSC: làm rõ chuyện gì đang xảy ra, dựng đúng lớp phòng thủ, rồi xem lại, thông báo và khôi phục. Các chi tiết còn lại là gợi ý của bài.
+
+### Ai làm gì
+
+| Vai | Việc |
+| :-- | :-- |
+| Điều phối | Quyết định, chia việc, giữ nhịp 15 phút một lần |
+| Mạng và WAF | Đổi cấu hình edge, gọi Akamai và nhà cung cấp mạng |
+| Ứng dụng | Xem máy chủ, cơ sở dữ liệu, tắt tính năng nặng |
+| Thông báo | Trang trạng thái, chăm sóc khách hàng, lãnh đạo |
+| Ghi chép | Giờ, việc đã làm, số đo |
+
+Đội nhỏ thì một người giữ nhiều vai. Nhưng người đang sửa cấu hình không nên kiêm điều phối.
+
+### Trước: điền sẵn
+
+```text wrap
+MỨC BÌNH THƯỜNG
+Request/giây TB, đỉnh: ____ ____
+Băng thông vào, đỉnh:  ____ Mbps
+Kết nối đang mở:       ____
+Tỉ lệ lỗi 5xx:         ____ %
+CPU máy chủ gốc:       ____ %
+
+SỨC CHỊU
+Đường truyền gốc:      ____ Mbps
+Request/giây tối đa:   ____
+
+GỌI AI (số, mã hợp đồng)
+Akamai:                ____
+Nhà cung cấp mạng:     ____
+Nhà quản lý DNS:       ____
+```
+
+- In ra giấy hoặc để ở nơi không phụ thuộc vào website của bạn.
+- Hỏi trước từng nhà cung cấp: khi nào họ tự lọc, khi nào họ **cắt luôn IP của bạn** để cứu mạng của họ.
+- Chuẩn bị trang tĩnh nhẹ, và danh sách tính năng có thể tắt.
+- Diễn tập mỗi quý, trên giấy cũng được. Kiểm tra số điện thoại còn đúng.
+
+### Trong: 15 phút đầu
+
+1. **Ghi giờ bắt đầu.** Chỉ định người điều phối và người ghi.
+2. **Hỏi: có phải tấn công không?** Vừa có bản cập nhật, chiến dịch quảng cáo, hay tác vụ cơ sở dữ liệu nào?
+3. **Đo và so với mức bình thường**, ở cả edge và máy chủ gốc.
+4. **Chọn việc làm trước** theo bảng dưới.
+5. **Thông báo lần đầu**, kể cả khi chưa rõ nguyên nhân: đang xem xét, giờ cập nhật tiếp theo.
+
+| Thấy gì | Nghi gì | Làm trước |
+| :-- | :-- | :-- |
+| Băng thông gốc kịch trần, edge bình thường | Đánh thẳng IP gốc | Gọi nhà cung cấp mạng hoặc Prolexic. Kiểm tra khoá ở tường lửa |
+| Thiết bị mạng quá tải, băng thông vừa phải | Cạn bảng kết nối | Như trên |
+| Request ở edge tăng vọt, máy chủ gốc chậm | Tầng 7, gửi nhiều | Rate limiting ở bài 7, tăng lưu đệm, custom rule ở bài 6 |
+| Nhiều kết nối, ít request | Gửi chậm | Timeout và slow POST ở bài 7 |
+| Tên miền không phân giải được | DNS | Gọi nhà quản lý DNS |
+| Edge bình thường, chỉ cơ sở dữ liệu chậm | Có thể không phải tấn công | Xem thay đổi gần nhất |
+
+Mỗi lần đổi một thứ, ghi lại, chờ vài phút rồi đo. Lúc gấp, có thể để ngưỡng chặt hơn bình thường và chấp nhận chặn nhầm một phần, nhưng phải ghi để gỡ. Đừng tắt WAF cho "nhẹ". Đừng trỏ DNS thẳng về máy chủ gốc, vì làm vậy là bỏ lớp che.
+
+Cứ 15 phút, người ghi chép điền một dòng:
+
+```text wrap
+Giờ:             __:__
+Request/giây:    ____
+Băng thông gốc:  ____ Mbps
+Lỗi 5xx:         ____ %
+Khách bị chặn nhầm: ____
+Vừa đổi gì:      ____
+Kết quả:         ____
+Cập nhật tiếp:   __:__
+```
+
+Tấn công từ chối dịch vụ đôi khi đi kèm việc khác. Cử một người nhìn log đăng nhập và cảnh báo WAF, không để cả đội dồn vào một chỗ. Nếu nhận thư tống tiền, giữ lại và báo lãnh đạo cùng cơ quan chức năng.
+
+### Sau
+
+1. Chờ các số đo về mức bình thường và đứng yên, rồi mới gỡ **từng** biện pháp tạm. Tấn công có thể quay lại.
+2. Giữ log trước khi bị xoá theo lịch.
+3. Trong vài ngày, họp xem lại: phát hiện lúc nào, mất bao lâu để quyết định, biện pháp nào có tác dụng, khách nào bị chặn nhầm.
+4. Nếu IP gốc bị đánh thẳng, tìm chỗ lộ, khoá lại, rồi đổi IP.
+5. Sửa bảng mức bình thường, danh sách liên hệ và ngưỡng. Mỗi việc có một người và một hạn.
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-3-4/1"
+	question="Trong lab, vì sao khách đi qua lab-waf-2 nhận 403 dù không làm gì sai?"
+	options={["WAF thứ hai thấy tấn công", "Máy chủ gốc chưa có IP của lab-waf-2 trong danh sách", "Khách dùng HTTP thay vì HTTPS"]}
+	answer={1}
+	explain="Edge dùng IP mới mà danh sách còn cũ thì khách thật bị chặn. Hãy thêm IP mới trước khi edge dùng nó."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-3-4/2"
+	question="nginx ở máy chủ gốc đã chặn mọi IP lạ bằng 403. Nó có đỡ được tấn công làm nghẽn đường truyền không?"
+	options={["Không, gói tin đã chiếm đường truyền trước khi tới nginx", "Có, vì mọi IP lạ đều bị chặn", "Có, nếu bật thêm mTLS"]}
+	answer={0}
+	explain="Chặn ở máy chủ là quá muộn với tải tầng 3/4. Cần lọc ở phía trước, như nhà cung cấp mạng hoặc Prolexic."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-3-4/3"
+	question="Người lạ lấy được thẻ edge và khoá riêng của nó. Khoá nào trong lab vẫn chặn được họ?"
+	options={["mTLS", "Không khoá nào", "Danh sách IP hẹp"]}
+	answer={2}
+	explain="Thẻ thật thì mTLS cho qua. Danh sách chỉ có IP của lab-waf nên họ nhận 403. Vì vậy nên dùng cả hai, và thu hồi thẻ lộ."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-3-4/4"
+	question="Băng thông vào máy chủ gốc kịch trần, còn lưu lượng ở edge bình thường. Nên nghi gì trước?"
+	options={["Có người đánh thẳng vào IP máy chủ gốc", "WAF đang chặn nhầm", "Khách đang dùng trang nhiều hơn"]}
+	answer={0}
+	explain="Lưu lượng không đi qua edge nên edge không thấy. Gọi nhà cung cấp mạng và kiểm tra khoá ở tường lửa."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/ddos-tang-3-4/5"
+	question="Website vừa chậm đi. Việc nào nên làm trước khi đổi cấu hình?"
+	options={["Trỏ DNS thẳng về máy chủ gốc", "Tắt WAF cho nhẹ", "Đo, so với mức bình thường, và hỏi có thay đổi nào vừa xảy ra"]}
+	answer={2}
+	explain="Chậm chưa chắc là bị tấn công. Hai cách kia đều bỏ đi lớp bảo vệ."
+/>
+
+Giờ request chỉ vào được qua edge, và đội bạn biết làm gì khi có chuyện. Nhưng nhiều request đi đúng cửa vẫn không phải của người. [Bài 9](/courses/akamai-waf-ddos/bot-va-api/) sẽ phân biệt bot, và kiểm tra request gửi tới API.
