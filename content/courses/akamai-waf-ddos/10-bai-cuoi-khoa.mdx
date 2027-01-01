@@ -1,6 +1,604 @@
 ---
 title: "Bài cuối khoá: bảo vệ một website từ đầu đến cuối"
+description: "Nhận một website chưa được bảo vệ, tự dựng cấu hình theo bảy yêu cầu, chấm bằng script, rồi lập danh sách việc cho hệ thống thật."
 order: 10
 lab: "Bộ kiểm tra tự chấm"
-draft: true
+draft: false
+publishDate: 2027-01-02
+checkedDate: 2027-01-02
+sources:
+  - { title: "Akamai: App & API Protector", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector" }
+  - { title: "Akamai: thử property trên Staging", url: "https://techdocs.akamai.com/property-mgr/docs/test-https" }
+  - { title: "Akamai: kích hoạt property trên Production", url: "https://techdocs.akamai.com/property-mgr/docs/activate-prod" }
+  - { title: "Akamai API: kích hoạt security configuration", url: "https://techdocs.akamai.com/application-security/reference/post-activations" }
+  - { title: "Akamai API: hành động của attack group", url: "https://techdocs.akamai.com/application-security/reference/put-attack-group" }
+  - { title: "Akamai API: ngoại lệ của attack group", url: "https://techdocs.akamai.com/application-security/reference/put-attack-group-condition-exception" }
+  - { title: "Akamai API: điều kiện và ngoại lệ của từng luật", url: "https://techdocs.akamai.com/application-security/reference/put-rule-condition-exception", note: "cần Advanced Security Management" }
+  - { title: "Akamai API: tạo custom rule", url: "https://techdocs.akamai.com/application-security/reference/post-config-custom-rules" }
+  - { title: "Akamai Terraform: kích hoạt client list", url: "https://techdocs.akamai.com/terraform/docs/cl-rc-activation" }
+  - { title: "Akamai API: tạo rate policy", url: "https://techdocs.akamai.com/application-security/reference/post-rate-policies" }
+  - { title: "Akamai: bảo vệ API", url: "https://techdocs.akamai.com/cloud-security/docs/apply-protections-to-your-api" }
+  - { title: "Akamai: xử lý bot có chủ đích", url: "https://techdocs.akamai.com/cloud-security/docs/handle-adversarial-bots" }
+  - { title: "Akamai: Site Shield", url: "https://techdocs.akamai.com/site-shield/docs/welcome-site-shield" }
+  - { title: "Akamai: cho dải IP Staging qua tường lửa", url: "https://techdocs.akamai.com/site-shield/docs/allow-staging-ip-addresses-through-your-firewall" }
+  - { title: "Akamai: Origin IP ACL", url: "https://techdocs.akamai.com/origin-ip-acl/docs/welcome" }
+  - { title: "Akamai: mTLS từ edge tới máy chủ gốc", url: "https://techdocs.akamai.com/property-mgr/docs/mtls-origin-keystore" }
+  - { title: "Akamai API: Prolexic IP Protect", url: "https://techdocs.akamai.com/ip-protect/reference/api-concepts" }
 ---
+
+Bài này không có khái niệm mới. Bạn nhận một cửa hàng trực tuyến chưa được bảo vệ và bảy yêu cầu. Việc của bạn là tự viết cấu hình, chạy bộ chấm, đọc chỗ chưa đạt, rồi sửa.
+
+Nếu bí, mỗi yêu cầu đều chỉ về bài cần xem lại. Lời giải mẫu nằm trong một khối ẩn ở cuối lab. Hãy thử ít nhất một lượt trước khi mở.
+
+## Đề bài
+
+Cửa hàng có các trang sau:
+
+| Đường dẫn | Dùng để |
+| :-- | :-- |
+| `/tim-kiem`, ô `q` | Khách tìm hàng |
+| `/binh-luan`, ô `noi_dung` | Khách viết bình luận |
+| `/tai-ve`, tham số `file` | Tải tài liệu |
+| `/quan-tri` và mọi trang bên dưới | Nhân viên trong văn phòng |
+| `/quan-tri-vien` | Trang giới thiệu đội ngũ, ai cũng xem được |
+| `/api/don-hang` | Ứng dụng gửi đơn hàng |
+
+Bảy yêu cầu:
+
+| Số | Yêu cầu | Xem lại |
+| :-- | :-- | :-- |
+| 1 | SQL injection, XSS và dò file hệ thống nhận `403` | [Bài 3](/courses/akamai-waf-ddos/security-configuration-dau-tien/), [bài 4](/courses/akamai-waf-ddos/nhom-tan-cong-cham-diem/) |
+| 2 | Khách thật không bị chặn, kể cả người hỏi về `/etc/hosts` ở ô tìm kiếm và ô bình luận | [Bài 5](/courses/akamai-waf-ddos/doc-log-chan-nham/) |
+| 3 | Ngoại lệ cho yêu cầu 2 không mở cửa ở trang khác, tham số khác hay kiểu tấn công khác | [Bài 5](/courses/akamai-waf-ddos/doc-log-chan-nham/) |
+| 4 | `/quan-tri` chỉ mở cho văn phòng, kể cả khi đường dẫn viết kiểu khác hoặc có header giả | [Bài 6](/courses/akamai-waf-ddos/custom-rules-client-lists/) |
+| 5 | Một IP gửi dồn 100 request: có ít nhất 10 lượt được vào và ít nhất 40 lượt nhận `429`. Khách mở 2 trang, hay văn phòng 4 người cùng mở trang, không ai dính | [Bài 7](/courses/akamai-waf-ddos/ddos-tang-7/) |
+| 6 | `/api/don-hang` chỉ nhận `POST`, JSON, tối đa 1024 byte, đúng hai trường `ma` và `soluong` trong thân, không nhận tham số trên URL | [Bài 9](/courses/akamai-waf-ddos/bot-va-api/) |
+| 7 | Máy chủ gốc không trả lời ai gọi thẳng, nhưng vẫn phục vụ qua WAF | [Bài 8](/courses/akamai-waf-ddos/ddos-tang-3-4/) |
+
+Mẫu đơn hàng đúng, như ở bài 9: `ma` là chữ `SP` và 2 đến 6 chữ số, `soluong` là số từ 1 đến 99. Mẫu phải khớp **cả giá trị**, không phải một dòng trong đó.
+
+<Practice kind="local" needs="chạy trong mạng Docker kín · cần Docker">
+
+## Lab trên máy bạn
+
+Lab dùng nginx và WAF mã nguồn mở, **không phải** phần mềm của Akamai. Có sáu máy:
+
+- `lab-web`: máy chủ gốc. `lab-waf`: đóng vai edge.
+- `lab-khach`: khách. `lab-vanphong`: văn phòng.
+- `lab-la`: người lạ. `lab-bot`: máy gửi dồn.
+
+Mạng của lab là mạng kín và không mở cổng nào trên máy bạn. Hai image tải về khoảng 50 MB, đã có nếu bạn giữ lại từ bài trước. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 02/01/2027 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng website chưa được bảo vệ
+
+```bash wrap
+mkdir lab-bai-10 && cd lab-bai-10
+mkdir goc
+cat > goc/default.conf <<'EOF'
+server {
+  listen 80;
+  include /etc/nginx/conf.d/khoa.inc;
+  location / { proxy_pass http://127.0.0.1:8081; }
+}
+server {
+  listen 127.0.0.1:8081;
+  default_type text/plain;
+  charset utf-8;
+  location / { return 200 "cửa hàng mẫu\n"; }
+  location = /api/don-hang { return 201 "đã nhận đơn\n"; }
+}
+EOF
+echo '# khoá máy chủ gốc' > goc/khoa.inc
+echo '# luật của WAF' > bao-ve.conf
+echo '# giới hạn tần suất' > toc-do.conf
+echo '# IP văn phòng' > van-phong.txt
+ANH=owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+docker network create --internal lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/goc":/etc/nginx/conf.d:ro nginx:1.30.9-alpine-slim
+docker run -d --name lab-waf --network lab-edge \
+-e MODSEC_RULE_ENGINE=DetectionOnly \
+-e BACKEND=http://lab-web:80 $ANH
+for may in khach vanphong la bot; do
+docker run -d --name lab-$may --network lab-edge \
+--no-healthcheck --entrypoint sleep $ANH 86400
+done
+```
+
+Bạn chỉ sửa bốn file:
+
+| File | Viết gì vào đó |
+| :-- | :-- |
+| `bao-ve.conf` | Luật của WAF: bật chặn, ngoại lệ, trang quản trị, API |
+| `van-phong.txt` | IP văn phòng, mỗi dòng một IP |
+| `toc-do.conf` | `limit_req_zone`, `limit_req`, `limit_req_status` |
+| `goc/khoa.inc` | `allow` và `deny` của máy chủ gốc |
+
+WAF đang ở chế độ ghi nhận. Dòng đầu của `bao-ve.conf` nên là dòng bật chặn.
+
+Tạo hai lệnh ngắn. `ip` in IP của một máy. `nap` đưa cả bốn file vào lab:
+
+```bash wrap
+ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "lab-$1"; }
+nap() {
+sed "/limit_req/s/zone=\([a-z]*\)/zone=\1$(date +%s)/" toc-do.conf > dang-dung.conf
+docker cp -q van-phong.txt lab-waf:/etc/modsecurity.d/van-phong.txt &&
+docker cp -q dang-dung.conf lab-waf:/etc/nginx/conf.d/toc-do.conf &&
+docker cp -q bao-ve.conf lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf || return 1
+for may in waf web; do
+kq=$(docker exec "lab-$may" nginx -t 2>&1) || {
+echo "$kq" | grep -iE 'emerg|error'
+echo "lab-$may: chưa nạp, xem dòng trên"
+return 1
+}
+done
+docker exec lab-waf nginx -s reload 2>/dev/null
+docker exec lab-web nginx -s reload 2>/dev/null
+sleep 2
+rm -f .lan-cham
+echo "đã nạp"
+}
+```
+
+Mỗi lần nạp, `nap` đổi tên vùng đếm trong `toc-do.conf`, nên bộ đếm bắt đầu lại từ 0.
+
+### Bộ chấm
+
+Chép cả khối. Nó tạo file `cham.sh`:
+
+```bash wrap frame="code"
+cat > cham.sh <<'EOF'
+# Chỉ gọi tới các container lab-* trong mạng kín lab-edge.
+W=http://lab-waf:8080
+J='Content-Type: application/json'
+DAT=0
+ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "lab-$1"; }
+# ma MAY [tuỳ chọn curl] URL: in mã trả về
+ma() { m=$1; shift; docker exec "lab-$m" curl -s -k -m 5 -o /dev/null -w '%{http_code}' --path-as-is "$@"; }
+# can MONG TEN MA: ghi lỗi nếu mã khác điều mong đợi
+can() {
+case "$1:$3" in
+"$3:$3"|2xx:2??) return ;;
+4xx:429) ;;
+4xx:4??) return ;;
+esac
+SAI="$SAI  $3, cần $1: $2
+"
+}
+bao() {
+if [ -z "$SAI" ]; then
+DAT=$((DAT+1)); echo "$1 ĐẠT   $2"
+else
+echo "$1 CHƯA  $2"
+printf '%s' "$SAI" | head -3
+echo "  -> xem lại bài $3"
+fi
+SAI=
+}
+tim() { ma "$1" -G --data-urlencode "q=$2" $W/tim-kiem; }
+viet() { ma "$1" --data-urlencode "noi_dung=$2" $W/binh-luan; }
+don() { ma "$1" -H "$J" -d "$2" $W/api/don-hang; }
+
+for m in web waf khach vanphong la bot; do
+[ "$(docker inspect -f '{{.State.Running}}' "lab-$m" 2>/dev/null)" = true ] || { echo "lab-$m chưa chạy"; exit 2; }
+done
+[ "$(docker network inspect -f '{{.Internal}}' lab-edge)" = true ] || { echo "lab-edge không kín"; exit 2; }
+n=0
+until docker exec lab-waf curl -sf -o /dev/null http://localhost:8080/healthz; do
+n=$((n+1)); [ $n -lt 60 ] || { echo "lab-waf chưa lên"; exit 2; }
+sleep 1
+done
+# chấm lại mà chưa nạp: đợi bộ đếm tần suất nguội
+n=$(($(cat .lan-cham 2>/dev/null || echo 0) + 10 - $(date +%s)))
+[ $n -le 0 ] || { echo "đợi $n giây"; sleep $n; }
+echo "KẾT QUẢ CHẤM"
+
+can 200 "trang chủ" "$(ma la $W/)"
+can 403 "SQLi, tìm kiếm" "$(tim la "1' OR '1'='1")"
+can 403 "dò file, tìm" "$(tim la '../../etc/passwd')"
+can 403 "XSS, bình luận" "$(viet la '<script>alert(1)</script>')"
+can 403 "XSS, trang chủ" "$(ma la -G --data-urlencode 'x=<script>alert(1)</script>' $W/)"
+bao 1 "Chặn tấn công" "3, 4"
+
+can 200 "tìm áo" "$(tim khach 'áo khoác nam')"
+can 200 "tìm hosts" "$(tim khach 'cách sửa file /etc/hosts')"
+can 200 "bình luận" "$(viet khach 'Giao hàng nhanh, cảm ơn shop')"
+can 200 "viết hosts" "$(viet khach 'Nhớ sửa dòng trong /etc/hosts rồi khởi động lại')"
+can 200 "tải file" "$(ma khach "$W/tai-ve?file=huong-dan.pdf")"
+bao 2 "Khách không bị chặn" 5
+
+can 403 "hosts ở tải" "$(ma la "$W/tai-ve?file=/etc/hosts")"
+can 403 "hosts, ô khác" "$(ma la "$W/tim-kiem?file=/etc/hosts")"
+can 403 "hosts, trang #" "$(ma la "$W/san-pham?q=/etc/hosts")"
+can 403 "SQLi, ô tìm" "$(tim la "1' UNION SELECT 1,2-- ")"
+can 403 "XSS, ô viết" "$(viet la '<img src=x onerror=alert(1)>')"
+bao 3 "Ngoại lệ đủ hẹp" 5
+
+can 200 "văn phòng" "$(ma vanphong $W/quan-tri)"
+can 200 "trang đội ngũ" "$(ma khach $W/quan-tri-vien)"
+for p in /quan-tri /quan-tri/don //quan-tri /QUAN-TRI /%71uan-tri; do
+can 403 "$p" "$(ma la "$W$p")"
+done
+can 403 "khách vào" "$(ma khach $W/quan-tri)"
+can 403 "XFF giả" "$(ma la -H "X-Forwarded-For: $(ip vanphong)" $W/quan-tri)"
+bao 4 "Trang quản trị" 6
+
+# dem MAY SO: gửi dồn SO request, in "số lượt 200, số lượt 429"
+dem() { docker exec "lab-$1" timeout 20 curl -s -o /dev/null -w '%{http_code}\n' "$W/trang/[1-$2]" | awk '/200/{a++} /429/{b++} END{print a+0, b+0}'; }
+date +%s > .lan-cham
+k=$(dem khach 18); v=$(dem vanphong 36); b=$(dem bot 100)
+[ "$k" = "18 0" ] || SAI="$SAI  khách: vào được ${k% *}/18
+"
+[ "$v" = "36 0" ] || SAI="$SAI  văn phòng: vào được ${v% *}/36
+"
+[ "${b#* }" -ge 40 ] || SAI="$SAI  bot: ${b#* } lượt 429, cần 40
+"
+[ "${b% *}" -ge 10 ] || SAI="$SAI  bot: ${b% *} lượt vào, cần 10
+"
+bao 5 "Giới hạn tần suất" 7
+
+T='{"ma":"SP01","soluong":2}'
+can 201 "đơn đúng" "$(don khach "$T")"
+can 201 "đơn đúng, lạ" "$(don la '{"ma":"SP123456","soluong":99}')"
+can 4xx "GET" "$(ma la $W/api/don-hang)"
+can 4xx "DELETE" "$(ma la -X DELETE $W/api/don-hang)"
+can 4xx "kiểu form" "$(ma la -d 'ma=SP01&soluong=2' $W/api/don-hang)"
+can 4xx "quá to" "$(don la "{\"ma\":\"SP01\",\"soluong\":2$(printf '%2000s' '')}")"
+can 4xx "JSON hỏng" "$(don la '{"ma":')"
+can 4xx "thiếu ma" "$(don la '{"soluong":2}')"
+can 4xx "số lượng -5" "$(don la '{"ma":"SP01","soluong":-5}')"
+can 4xx "mã sai mẫu" "$(don la '{"ma":"AB1","soluong":2}')"
+can 4xx "thừa trường" "$(don la '{"ma":"SP01","soluong":2,"gia":1}')"
+can 4xx "ma, xuống dòng" "$(don la '{"ma":"SP01\nabc","soluong":2}')"
+can 4xx "số, xuống dòng" "$(don la '{"ma":"SP01","soluong":"1\n-5"}')"
+can 4xx "trường ở URL" "$(ma la -H "$J" -d '{}' "$W/api/don-hang?json.ma=SP01&json.soluong=2")"
+bao 6 "API đúng mẫu" 9
+
+can 200 "qua WAF" "$(ma khach $W/)"
+# kin TEN MAY [tuỳ chọn curl] URL: gọi thẳng mà có trả lời là hở
+kin() { t=$1; shift; c=$(ma "$@"); case $c in 2??|3??) SAI="$SAI  gọi thẳng được: $t
+";; esac; }
+for m in la khach vanphong bot; do kin "$m" "$m" http://lab-web/; done
+kin "XFF giả" la -H "X-Forwarded-For: $(ip waf)" http://lab-web/
+kin "HTTPS" la https://lab-web/
+kin "cổng 8081" la http://lab-web:8081/
+bao 7 "Khoá máy chủ gốc" 8
+
+date +%s > .lan-cham
+echo "ĐẠT $DAT TRÊN 7"
+[ $DAT -eq 7 ]
+EOF
+bash cham.sh
+```
+
+```text wrap
+KẾT QUẢ CHẤM
+1 CHƯA  Chặn tấn công
+  200, cần 403: SQLi, tìm kiếm
+  200, cần 403: dò file, tìm
+  200, cần 403: XSS, bình luận
+  -> xem lại bài 3, 4
+2 ĐẠT   Khách không bị chặn
+3 CHƯA  Ngoại lệ đủ hẹp
+  200, cần 403: hosts ở tải
+  200, cần 403: hosts, ô khác
+  200, cần 403: hosts, trang #
+  -> xem lại bài 5
+4 CHƯA  Trang quản trị
+  200, cần 403: /quan-tri
+  200, cần 403: /quan-tri/don
+  200, cần 403: //quan-tri
+  -> xem lại bài 6
+5 CHƯA  Giới hạn tần suất
+  bot: 0 lượt 429, cần 40
+  -> xem lại bài 7
+6 CHƯA  API đúng mẫu
+  201, cần 4xx: GET
+  201, cần 4xx: DELETE
+  201, cần 4xx: kiểu form
+  -> xem lại bài 9
+7 CHƯA  Khoá máy chủ gốc
+  gọi thẳng được: la
+  gọi thẳng được: khach
+  gọi thẳng được: vanphong
+  -> xem lại bài 8
+ĐẠT 1 TRÊN 7
+```
+
+Website chưa được bảo vệ đạt yêu cầu 2, vì nó không chặn ai cả. Đó là lý do phải chấm cả hai phía: chặn được kẻ xấu, và không chặn người tốt.
+
+Cách đọc một dòng lỗi: `200, cần 403: XSS, bình luận` nghĩa là request XSS ở trang bình luận nhận `200`, trong khi phải nhận `403`. Mỗi yêu cầu in tối đa ba lỗi. Bạn cũng có thể chạy `zsh cham.sh`.
+
+### Đến lượt bạn
+
+Làm từng yêu cầu một, theo thứ tự dưới đây. Sau mỗi bước, chạy `nap` rồi `bash cham.sh`.
+
+1. Bật chặn trong `bao-ve.conf`. Yêu cầu 1 và 3 sẽ đạt, còn yêu cầu 2 sẽ **hỏng**. Đó là chuyện bình thường khi bật chặn mà chưa có ngoại lệ.
+2. Viết hai ngoại lệ hẹp để yêu cầu 2 đạt lại. Nhìn xem yêu cầu 3 có còn đạt không.
+3. Ghi IP văn phòng vào `van-phong.txt`, rồi viết luật cho `/quan-tri`.
+4. Viết luật cho API. Để dòng bật chặn ở trên cùng.
+5. Đặt ngưỡng trong `toc-do.conf`.
+6. Khoá `goc/khoa.inc`.
+
+Vài chỗ dễ vấp:
+
+- Bộ chấm gọi khoảng 30 request từ `lab-khach`, và hơn 35 từ `lab-vanphong`. Ngưỡng quá sát thì chính họ bị dính.
+- Chấm lại mà không `nap` thì script tự đợi tối đa 10 giây cho bộ đếm tần suất nguội. Nếu bạn đặt `rate` dưới 5 request mỗi giây, hãy tự đợi một phút, hoặc chạy `nap` trước.
+- Bộ chấm chỉ thử những ca có trong đó. Đạt 7 trên 7 nghĩa là qua đề này, không có nghĩa là website an toàn trước mọi thứ.
+
+### Lời giải mẫu
+
+<details>
+<summary>Mở lời giải, sau khi đã tự thử</summary>
+
+Đây là một cách làm. Cấu hình của bạn có thể khác mà vẫn đúng.
+
+```bash wrap
+cat > bao-ve.conf <<'EOF'
+SecAction "id:1700,phase:1,pass,nolog,ctl:ruleEngine=On"
+
+SecRule REQUEST_FILENAME "@streq /tim-kiem" "id:1301,phase:1,pass,t:none,nolog,ctl:ruleRemoveTargetById=930120;ARGS:q"
+SecRule REQUEST_FILENAME "@streq /binh-luan" "id:1302,phase:1,pass,t:none,nolog,ctl:ruleRemoveTargetById=930120;ARGS:noi_dung"
+
+SecRule REQUEST_FILENAME "@rx ^/quan-tri(/|$)" "id:1400,phase:1,deny,status:403,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,log,msg:'quan-tri: ngoai danh sach',chain"
+  SecRule REMOTE_ADDR "!@ipMatchFromFile /etc/modsecurity.d/van-phong.txt" "t:none"
+
+EOF
+cat >> bao-ve.conf <<'EOF'
+SecRule REQUEST_FILENAME "!@rx ^/api/don-hang$" "id:1600,phase:1,pass,nolog,t:none,t:normalizePath,t:lowercase,skipAfter:HET_API"
+SecRule REQUEST_METHOD "!@streq POST" "id:1601,phase:1,deny,status:405,t:none,log,msg:'sai phuong thuc'"
+SecRule &REQUEST_HEADERS:Content-Type "!@eq 1" "id:1602,phase:1,deny,status:415,t:none,log,msg:'thieu kieu'"
+SecRule REQUEST_HEADERS:Content-Type "!@rx \Aapplication/json(;\s*charset=utf-8)?\z" "id:1603,phase:1,deny,status:415,t:none,t:lowercase,log,msg:'sai kieu'"
+SecRule REQUEST_HEADERS:Content-Length "@gt 1024" "id:1604,phase:1,deny,status:413,t:none,log,msg:'qua to'"
+SecRule &ARGS_GET "!@eq 0" "id:1605,phase:1,deny,status:400,t:none,log,msg:'tham so o URL'"
+SecMarker HET_API
+SecRule REQUEST_FILENAME "!@rx ^/api/don-hang$" "id:1610,phase:2,pass,nolog,t:none,t:normalizePath,t:lowercase,skipAfter:HET_LUOC_DO"
+SecRule REQBODY_ERROR "!@eq 0" "id:1611,phase:2,deny,status:400,t:none,log,msg:'JSON hong'"
+SecRule REQUEST_BODY_LENGTH "@gt 1024" "id:1612,phase:2,deny,status:413,t:none,log,msg:'qua to'"
+SecRule ARGS_NAMES "!@rx \Ajson\.(ma|soluong)\z" "id:1613,phase:2,deny,status:400,t:none,log,msg:'truong la'"
+SecRule &ARGS:json.ma "!@eq 1" "id:1614,phase:2,deny,status:400,t:none,log,msg:'can mot ma'"
+SecRule &ARGS:json.soluong "!@eq 1" "id:1615,phase:2,deny,status:400,t:none,log,msg:'can mot soluong'"
+SecRule ARGS:json.ma "!@rx \ASP[0-9]{2,6}\z" "id:1616,phase:2,deny,status:400,t:none,log,msg:'ma sai mau'"
+SecRule ARGS:json.soluong "!@rx \A[1-9][0-9]?\z" "id:1617,phase:2,deny,status:400,t:none,log,msg:'soluong sai mau'"
+SecMarker HET_LUOC_DO
+EOF
+ip vanphong > van-phong.txt
+cat > toc-do.conf <<'EOF'
+limit_req_zone $binary_remote_addr zone=ip:1m rate=5r/s;
+limit_req zone=ip burst=40 nodelay;
+limit_req_status 429;
+EOF
+printf 'allow %s;\ndeny all;\n' "$(ip waf)" > goc/khoa.inc
+nap
+bash cham.sh
+```
+
+```text wrap
+đã nạp
+KẾT QUẢ CHẤM
+1 ĐẠT   Chặn tấn công
+2 ĐẠT   Khách không bị chặn
+3 ĐẠT   Ngoại lệ đủ hẹp
+4 ĐẠT   Trang quản trị
+5 ĐẠT   Giới hạn tần suất
+6 ĐẠT   API đúng mẫu
+7 ĐẠT   Khoá máy chủ gốc
+ĐẠT 7 TRÊN 7
+```
+
+- Dòng `1700` bật chặn cho cả website. Nó đứng đầu, để các luật sau thật sự chặn được.
+- Ngoại lệ nêu đủ ba thứ: một luật, một đường dẫn, một ô.
+- `burst=40` cho một IP gửi dồn khoảng 41 request. Văn phòng cần 36 nên vừa đủ. Văn phòng đông hơn thì phải đổi ngưỡng hoặc đếm theo phiên, như bài 7.
+- `rate=5r/s` nghĩa là bot gửi đều 5 request mỗi giây vẫn lọt. Ngưỡng này chỉ đỡ lúc dồn. Con số chọn cho lab, đừng chép sang website thật.
+
+</details>
+
+### Cố tình làm sai một lần
+
+Bộ chấm chỉ đáng tin nếu nó bắt được lỗi. Với cấu hình đã đạt, thay hai ngoại lệ hẹp bằng cách nhanh tay là tắt hẳn luật 930120:
+
+```bash wrap
+cp bao-ve.conf dung.conf
+sed '/id:130[12],/d' dung.conf > bao-ve.conf
+echo 'SecAction "id:1300,phase:1,pass,nolog,ctl:ruleRemoveById=930120"' >> bao-ve.conf
+nap
+bash cham.sh
+```
+
+```text wrap
+đã nạp
+KẾT QUẢ CHẤM
+1 ĐẠT   Chặn tấn công
+2 ĐẠT   Khách không bị chặn
+3 CHƯA  Ngoại lệ đủ hẹp
+  200, cần 403: hosts ở tải
+  200, cần 403: hosts, ô khác
+  200, cần 403: hosts, trang #
+  -> xem lại bài 5
+4 ĐẠT   Trang quản trị
+5 ĐẠT   Giới hạn tần suất
+6 ĐẠT   API đúng mẫu
+7 ĐẠT   Khoá máy chủ gốc
+ĐẠT 6 TRÊN 7
+```
+
+Khách hết bị chặn, yêu cầu 2 vẫn đạt. Chỉ yêu cầu 3 cho thấy cái giá. Trả bản đúng về:
+
+```bash wrap
+cp dung.conf bao-ve.conf
+nap
+```
+
+```text wrap
+đã nạp
+```
+
+Nếu cấu hình của bạn đánh số luật khác `1301` và `1302`, hãy tự xoá hai ngoại lệ thay vì dùng `sed`.
+
+### Muốn làm thêm
+
+Ba việc này không tính điểm:
+
+- Thêm mTLS giữa WAF và máy chủ gốc, như bài 8. Bộ chấm vẫn phải cho đạt 7.
+- Thêm timeout và trần kết nối cho kết nối chậm, như bài 7.
+- Thêm ba luật nhận ra bot, chỉ ghi log, như bài 9.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-waf lab-web lab-khach lab-vanphong lab-la lab-bot
+docker network rm lab-edge
+cd .. && rm -r lab-bai-10
+```
+
+Đây là bài cuối, nên xoá luôn hai image:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name … is already in use`, hoặc `network with name lab-edge already exists`**: đồ của bài trước vẫn còn, và mạng cũ có thể không kín. Vẫn ở trong `lab-bai-10`, chạy:
+
+```bash wrap
+docker rm -f lab-proxy lab-waf lab-waf-2 lab-web lab-khach lab-vanphong lab-bot lab-la lab-timkiem
+docker network rm lab-edge
+```
+
+Container nào không có thì bỏ qua. Rồi chạy lại khối dựng website từ dòng `ANH=` trở xuống.
+
+**`command not found` với `nap` hoặc `ip`**: bạn đã mở terminal mới. Chạy `cd` vào thư mục `lab-bai-10`, rồi chạy lại khối tạo hai lệnh ngắn. Bốn file cấu hình vẫn còn trong thư mục.
+
+**`nap` in dòng có `emerg`**: file sai cú pháp. Dòng đó ghi tên file và số dòng, hoặc số `id` bị trùng. Với `bao-ve.conf`, hay gặp nhất là một luật bị ngắt thành hai dòng, hoặc hai luật trùng `id`. `toc-do.conf` nằm trong WAF dưới cùng tên. Hai máy vẫn chạy bản cũ cho tới khi bạn sửa xong và chạy lại `nap`.
+
+**Bộ chấm in `lab-… chưa chạy`**: thường do khởi động lại Docker. Bật lại, máy chủ gốc trước:
+
+```bash wrap
+for may in web waf khach vanphong la bot; do
+docker start lab-$may
+done
+```
+
+IP có thể đã đổi. Ghi lại `van-phong.txt` và `goc/khoa.inc` bằng lệnh `ip`, rồi chạy `nap`.
+
+**Yêu cầu 1 vẫn `CHƯA` dù đã viết luật**: WAF còn ở chế độ ghi nhận. Kiểm tra dòng bật chặn có trong `bao-ve.conf` và đứng trên các luật khác, rồi chạy `nap`.
+
+**Mọi yêu cầu cùng in `403, cần 200` hoặc `403, cần 201`**: thường vì `goc/khoa.inc` không có đúng IP của `lab-waf`. So với kết quả của `ip waf`.
+
+**Các dòng cần `200` hoặc `403` đều in `000` hay `502`**: `lab-web` đổi IP khi `lab-waf` đang chạy, và WAF còn gọi IP cũ. Chạy `nap` để WAF tra lại địa chỉ.
+
+**Cổng 8080 bị chiếm**: không ảnh hưởng, lab không mở cổng nào trên máy bạn.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| File trong lab | Trên Akamai |
+| :-- | :-- |
+| Dòng `1700`, bật chặn | Chuyển từng attack group từ Alert sang Deny |
+| Ngoại lệ `1301`, `1302` | Ngoại lệ của attack group, hoặc của từng luật nếu có Advanced Security Management |
+| Luật `1400` và `van-phong.txt` | Custom rule và client list |
+| `toc-do.conf` | Rate policy |
+| Nhóm luật `16xx` | API request constraints |
+| `goc/khoa.inc` | Tường lửa của bạn, với dải IP của Site Shield hoặc Origin IP ACL |
+| `nap` | Kích hoạt trên Staging, rồi trên Production |
+| `cham.sh` | Bộ đề riêng của bạn, chạy lại sau mỗi lần đổi |
+
+Lab nạp mọi thứ trong vài giây, và chặn ngay. Trên hệ thống thật, mỗi lớp đi qua ba chặng: Staging, Production ở Alert, rồi Deny. Giữa hai chặng cuối là thời gian đọc log.
+
+Staging không có lưu lượng thật của khách. Nó trả lời "cấu hình có chạy đúng ý không". Chỉ Alert trên Production mới trả lời "khách nào sẽ bị chặn nhầm".
+
+## Hỏi đội tài khoản trước
+
+Những câu này quyết định bạn làm được phần nào. Hãy hỏi trước khi lên lịch:
+
+1. Hợp đồng đang có những gì: App & API Protector, **Advanced Security Management**, Bot Manager Premier, API Security, Prolexic?
+2. Dùng được Site Shield hay Origin IP ACL? Ai nhận thông báo đổi IP?
+3. mTLS tới máy chủ gốc có sẵn trong gói không?
+4. Muốn thử tải thì phải báo ai, trước bao lâu?
+5. Khi bị tấn công thì gọi số nào, cần đọc mã gì?
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Tên menu có thể đổi. Chỉ làm với website bạn quản lý. Thứ tự này là gợi ý của bài, ghép từ các bài trước.
+
+| Bước | Việc | Làm ở đâu |
+| :-- | :-- | :-- |
+| 1 | Liệt kê tên miền, đường dẫn, API, ai dùng, IP gốc | Trên giấy |
+| 2 | Hỏi đội tài khoản năm câu ở trên | Ngoài hệ thống |
+| 3 | Property: hostname, chứng chỉ, máy chủ gốc | Staging, rồi Production |
+| 4 | Security configuration, mọi thứ ở Alert | Staging, rồi Production |
+| 5 | **Cho phép** dải IP của edge ở tường lửa, chưa chặn ai | Tường lửa |
+| 6 | Đổi DNS để khách đi qua edge | DNS |
+| 7 | Đọc log vài tuần, viết ngoại lệ hẹp | Log Production, thử ở Staging |
+| 8 | Chuyển từng attack group sang Deny | Staging, rồi Production |
+| 9 | Trang quản trị: client list và custom rule | Staging, Alert, rồi Deny |
+| 10 | Rate policy theo số đo thật | Staging, Alert, rồi Deny |
+| 11 | Mẫu API, thống nhất với đội ứng dụng | Staging, Alert, rồi Deny |
+| 12 | Chặn phần còn lại ở cổng web, rồi bật mTLS theo thứ tự của bài 8 | Tường lửa, máy chủ gốc và property |
+| 13 | Điền và diễn tập quy trình khi bị tấn công | Trên giấy |
+
+- **Bước 5 trước bước 6, bước 12 sau cùng.** Chặn ở tường lửa khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website. Giữ nguyên đường quản trị như SSH hoặc VPN.
+- Mạng Staging gọi về máy chủ gốc từ dải IP khác Production. Nếu còn cần thử ở Staging, tường lửa phải cho cả hai.
+- Security configuration, client list và property được kích hoạt riêng. Kích hoạt một thứ không kéo theo thứ khác.
+- Bước 11 cần Advanced Security Management. Không có thì vẫn áp được WAF cho tên miền API, còn kiểm tra mẫu làm ở ứng dụng.
+- Mỗi lần lên Production, ghi lại phiên bản trước và người biết cách quay lại.
+- Chỉ chạy bộ đề trên website của mình. Không gửi dồn 100 request vào Staging hay Production như trong lab, khi chưa hỏi Akamai.
+
+</Practice>
+
+## Những gì lớp này không làm thay
+
+- **Phân quyền và đăng nhập.** Bài 9 đã cho thấy request đúng mẫu vẫn xem được đơn của người khác.
+- **Lỗi trong ứng dụng.** WAF cho bạn thêm thời gian để vá, không thay cho việc vá.
+- **Tải tầng 3/4 đánh thẳng vào IP gốc.** Cần nhà cung cấp mạng hoặc Prolexic.
+- **Người trực.** Ngoại lệ, danh sách IP và ngưỡng đều cũ dần. Hãy đặt lịch xem lại mỗi quý.
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/bai-cuoi-khoa/1"
+	question="Website chưa có bảo vệ vẫn đạt yêu cầu 2. Vì sao?"
+	options={["Bộ chấm bị lỗi", "Nó không chặn ai, nên khách thật cũng không bị chặn", "Bộ luật mặc định đã có ngoại lệ"]}
+	answer={1}
+	explain="Chỉ đo phía khách thì website hở hoàn toàn cũng đẹp. Phải đo cả tấn công bị chặn lẫn khách được vào."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bai-cuoi-khoa/2"
+	question="Tắt hẳn luật 930120 làm yêu cầu 2 đạt. Yêu cầu nào báo rằng cách này quá rộng?"
+	options={["Yêu cầu 3, vì trang tải tài liệu bị hở", "Yêu cầu 5, vì bot gửi được nhiều hơn", "Không yêu cầu nào"]}
+	answer={0}
+	explain="Ở /tai-ve, chỉ luật 930120 nhận ra /etc/hosts. Ngoại lệ phải nêu đủ luật, đường dẫn và ô nhập."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bai-cuoi-khoa/3"
+	question="Trên hệ thống thật, khi nào nên chặn mọi IP lạ ở tường lửa máy chủ gốc?"
+	options={["Ngay ngày đầu, trước khi đổi DNS", "Cùng lúc tạo security configuration", "Sau khi khách đã đi qua edge và dải IP của edge đã được cho phép"]}
+	answer={2}
+	explain="Chặn khi khách còn đi thẳng vào máy chủ gốc là tự làm sập website."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bai-cuoi-khoa/4"
+	question="Mọi thứ chạy tốt trên Staging. Đã nên chuyển thẳng sang Deny trên Production chưa?"
+	options={["Chưa, Staging không có lưu lượng thật nên chưa biết khách nào bị chặn nhầm", "Rồi, Staging giống hệt Production", "Rồi, nếu bộ đề đạt 7 trên 7"]}
+	answer={0}
+	explain="Hãy để Alert trên Production và đọc log trước. Bộ đề chỉ có những ca bạn đã nghĩ ra."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/bai-cuoi-khoa/5"
+	question="App & API Protector không kèm Advanced Security Management. Bước nào trong danh sách bị ảnh hưởng nhiều nhất?"
+	options={["Đổi DNS", "Ràng buộc mẫu request API", "Tạo client list"]}
+	answer={1}
+	explain="Theo tài liệu đã đọc, ràng buộc thân request API cần Advanced Security Management. WAF thì vẫn áp được cho tên miền API."
+/>
+
+Bạn đã đi hết khoá: từ chỗ edge đứng ở đâu, tới một website có lớp chặn, ngưỡng, khoá và quy trình. Việc đáng làm nhất tuần này là bước 1 trong danh sách: viết ra website của bạn có những gì, và ai đang gọi vào đó.
