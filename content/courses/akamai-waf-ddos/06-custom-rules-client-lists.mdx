@@ -1,6 +1,535 @@
 ---
 title: "Custom Rules, Client Lists, IP/Geo Firewall"
+description: "Tự viết luật theo đường dẫn và header, gom IP vào danh sách, và biết khi nào tin được X-Forwarded-For."
 order: 6
 lab: "Chặn theo đường dẫn, header, IP"
-draft: true
+draft: false
+publishDate: 2027-01-02
+checkedDate: 2027-01-02
+sources:
+  - { title: "Akamai API: tạo custom rule", url: "https://techdocs.akamai.com/application-security/reference/post-config-custom-rules" }
+  - { title: "Akamai API: các loại điều kiện của custom rule", url: "https://techdocs.akamai.com/application-security/reference/condition-type-values" }
+  - { title: "Akamai API: hành động của custom rule", url: "https://techdocs.akamai.com/application-security/reference/put-custom-rule" }
+  - { title: "Akamai API: IP/Geo Firewall", url: "https://techdocs.akamai.com/application-security/reference/put-policy-ip-geo-firewall" }
+  - { title: "Akamai API: bypass network lists", url: "https://techdocs.akamai.com/application-security/reference/put-bypass-network-lists-per-policy" }
+  - { title: "Akamai Terraform: bypass network lists", url: "https://techdocs.akamai.com/terraform/docs/as-rc-bypass-network-lists", note: "chỉ cho Web Application Protector" }
+  - { title: "Akamai: Block exceptions của IP/Geo Firewall", url: "https://techdocs.akamai.com/cloud-security/docs/set-protections", note: "bản Hybrid" }
+  - { title: "Akamai: App & API Protector, thứ tự xét request", url: "https://techdocs.akamai.com/cloud-security/docs/app-api-protector" }
+  - { title: "Akamai: các loại client list", url: "https://techdocs.akamai.com/terraform/docs/set-up-client-lists" }
+  - { title: "Akamai: mục trong client list và ngày hết hạn", url: "https://techdocs.akamai.com/terraform/docs/cl-rc-client-list" }
+  - { title: "Akamai: kích hoạt client list", url: "https://techdocs.akamai.com/terraform/docs/cl-rc-activation" }
+  - { title: "Akamai: Origin Server, header IP khách", url: "https://techdocs.akamai.com/property-mgr/docs/origin-server" }
+  - { title: "MDN: X-Forwarded-For", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-For" }
+  - { title: "nginx: module realip", url: "https://nginx.org/en/docs/http/ngx_http_realip_module.html" }
+  - { title: "ModSecurity v3: tài liệu tham chiếu", url: "https://github.com/owasp-modsecurity/ModSecurity/wiki/Reference-Manual-(v3.x)" }
 ---
+
+Tới bài 5, bạn dùng luật có sẵn. Luật có sẵn nhận ra hình dạng của tấn công, nhưng không biết chuyện riêng của website bạn: trang quản trị chỉ dành cho văn phòng, hay một con bot đang gây phiền.
+
+Những điều đó bạn phải tự nói với WAF. Có ba công cụ:
+
+- **Custom rule**: luật bạn tự viết. Nó gồm điều kiện và hành động. Ví dụ: đường dẫn là `/quan-tri` **và** IP không thuộc văn phòng thì chặn.
+- **Client list**: danh sách đặt tên, chứa IP, quốc gia và vài loại khác. Luật trỏ tới tên danh sách, nên bạn sửa danh sách mà không phải sửa luật.
+- **IP/Geo Firewall**: lớp chặn hoặc cho phép theo IP và vị trí địa lý, không cần viết luật.
+
+Cả ba trả lời câu "ai được vào đâu". Vì vậy, chúng chỉ đáng tin khi bạn biết chắc **"ai"**. Phần lớn bài này nói về chỗ đó.
+
+## Dấu hiệu nào giả được
+
+| Dấu hiệu | Ai viết ra | Giả có dễ không |
+| :-- | :-- | :-- |
+| Đường dẫn | Bên gửi | Không cần giả: viết cùng đường dẫn theo cách khác |
+| `User-Agent` và header khác | Bên gửi | Rất dễ, một tham số của `curl` |
+| `X-Forwarded-For` | Bên gửi, rồi các proxy ghi thêm | Phần bên gửi viết thì rất dễ |
+| IP của kết nối | Hệ thống mạng | Khó với HTTP, nhưng đổi hoặc mượn IP thì được |
+| Quốc gia | Suy ra từ IP | Dùng VPN là đổi được |
+
+Vì sao IP của kết nối khó giả? HTTP thường chạy trên TCP hoặc QUIC. Cả hai cần trao đổi qua lại trước khi request được xử lý. Nếu khai IP của người khác, câu trả lời sẽ về người khác, và kết nối không thành. Với những giao thức không cần bước qua lại này, IP nguồn giả dễ hơn nhiều. Chuyện đó thuộc bài 8.
+
+Nhưng IP không phải là danh tính. Nhiều người có thể chung một IP, và một người có thể đổi IP.
+
+<Practice kind="local" needs="chỉ chạy ở localhost · cần Docker">
+
+## Lab trên máy bạn
+
+Lab vẫn dùng WAF mã nguồn mở, **không phải** phần mềm của Akamai. Điểm mới là có thêm hai máy khách, mỗi máy một IP riêng:
+
+- `lab-vanphong`: máy trong văn phòng, được vào trang quản trị.
+- `lab-khach`: một người bất kỳ ngoài Internet.
+
+Hai image tải về khoảng 50 MB, đã có nếu bạn giữ lại từ bài trước. Lệnh viết cho macOS và Linux. Một trợ lý AI đã chạy thử các lệnh này ngày 02/01/2027 trên máy Mac dùng Apple Silicon. Chưa thử trên Linux hay máy Intel. Hãy gõ mọi lệnh trong cùng một cửa sổ terminal.
+
+### Dựng lab
+
+```bash wrap
+mkdir lab-bai-6 && cd lab-bai-6
+cat > web.conf <<'EOF'
+server {
+  listen 80;
+  default_type text/plain;
+  charset utf-8;
+  return 200 "web mẫu: đã nhận\n";
+}
+EOF
+ANH=owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts
+docker network create lab-edge
+docker run -d --name lab-web --network lab-edge \
+-v "$PWD/web.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+docker run -d --name lab-waf --network lab-edge \
+-p 127.0.0.1:8080:8080 -e BACKEND=http://lab-web:80 $ANH
+for may in vanphong khach; do
+docker run -d --name lab-$may --network lab-edge \
+--no-healthcheck --entrypoint sleep $ANH 86400
+done
+```
+
+Khi `docker ps` hiện `(healthy)` cạnh `lab-waf` thì làm tiếp, khoảng 30 giây. Hai máy khách không có chữ đó, vì chúng chỉ chờ lệnh.
+
+Tạo các lệnh ngắn. `kichhoat` là lệnh của bài 3:
+
+```bash wrap
+goi() { docker exec "lab-$1" curl -s -o /dev/null -w "%{http_code} $1 $2${3:+ *}\n" --path-as-is "${@:3}" "http://lab-waf:8080$2"; }
+ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "lab-$1"; }
+danhsach() { docker cp -q "$1" lab-waf:/etc/modsecurity.d/; }
+kichhoat() {
+docker cp "$1" lab-waf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf >/dev/null 2>&1 || { echo "không chép được $1, chưa đổi gì"; return 1; }
+docker exec lab-waf nginx -s reload 2>&1 | grep -E 'emerg|^Error'
+sleep 2
+}
+goi vanphong /
+goi khach /
+```
+
+```text wrap
+200 vanphong /
+200 khach /
+```
+
+- `goi` gửi request **từ** một máy khách tới WAF, theo đường dẫn bạn đưa. Dấu `*` hiện ra khi bạn gửi kèm header.
+- `ip` in IP của một máy. `danhsach` chép một danh sách vào WAF.
+
+### Luật đầu tiên: đóng một đường dẫn
+
+Viết luật theo cách dễ nghĩ nhất: đường dẫn đúng bằng `/quan-tri` thì chặn.
+
+```bash wrap
+cat > duong-dan-1.conf <<'EOF'
+SecRule REQUEST_FILENAME "@streq /quan-tri" "id:1400,phase:1,deny,status:403,t:none,log,msg:'dong /quan-tri'"
+EOF
+kichhoat duong-dan-1.conf
+thuduong() { for p in /quan-tri /quan-tri/don-hang //quan-tri /QUAN-TRI /quan-tri-vien; do goi khach "$p"; done; }
+thuduong
+```
+
+```text wrap
+403 khach /quan-tri
+200 khach /quan-tri/don-hang
+200 khach //quan-tri
+200 khach /QUAN-TRI
+200 khach /quan-tri-vien
+```
+
+Chỉ dòng đầu bị chặn. Trang con vẫn mở. Hai cách viết khác cũng qua. Máy chủ gốc có coi `//quan-tri` và `/quan-tri` là một hay không thì tuỳ phần mềm của nó, nên WAF phải tính tới cả hai.
+
+Bài 1 đã nói tới **chuẩn hoá**: đưa mọi cách viết về một dạng rồi mới so. Luật tự viết không có sẵn bước này, bạn phải ghi ra:
+
+```bash wrap
+cat > duong-dan-2.conf <<'EOF'
+SecRule REQUEST_FILENAME "@rx ^/quan-tri(/|$)" "id:1400,phase:1,deny,status:403,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,log,msg:'dong /quan-tri'"
+EOF
+kichhoat duong-dan-2.conf
+thuduong
+```
+
+```text wrap
+403 khach /quan-tri
+403 khach /quan-tri/don-hang
+403 khach //quan-tri
+403 khach /QUAN-TRI
+200 khach /quan-tri-vien
+```
+
+- Các phần `t:` giải mã, gộp dấu gạch thừa, và đổi sang chữ thường.
+- `(/|$)` nghĩa là sau `/quan-tri` phải là dấu gạch hoặc hết đường dẫn. Nhờ vậy trang `/quan-tri-vien`, một bài giới thiệu nghề, không bị chặn oan.
+
+Bộ đề năm dòng này kiểm tra cả hai phía, như bài 5: chỗ phải chặn và chỗ phải cho qua.
+
+Mẫu này chưa đủ cho mọi máy chủ. Khi chạy thử, `/quan-tri;x=1`, `/quan-tri.`, `/quan-tri%20` và `/quan-tri.php` vẫn nhận `200`. Một số máy chủ ứng dụng bỏ phần sau dấu `;` và vẫn mở trang quản trị. Hãy thử những cách viết mà máy chủ gốc của bạn chấp nhận, và luôn kiểm tra quyền ở chính ứng dụng.
+
+### Luật theo header: dễ viết, dễ né
+
+Một con bot tự xưng `lay-gia-bot` đang quét giá:
+
+```bash wrap
+cat > header.conf <<'EOF'
+SecRule REQUEST_HEADERS:User-Agent "@contains lay-gia-bot" "id:1420,phase:1,deny,status:403,t:none,t:lowercase,log,msg:'bot lay gia'"
+EOF
+kichhoat header.conf
+goi khach / -A 'Lay-Gia-Bot/1.0'
+goi khach / -A 'Mozilla/5.0'
+```
+
+```text wrap
+403 khach / *
+200 khach / *
+```
+
+Hai request đến từ cùng một máy. Con bot chỉ cần đổi tên là qua.
+
+Luật theo header vẫn có ích: giảm nhiễu từ bot không giấu mình, hoặc chặn tạm một mẫu request lạ trong lúc chờ vá lỗi. Nhưng đừng dùng header do bên gửi viết để **cấp quyền**.
+
+### Danh sách IP: trang quản trị cho văn phòng
+
+Giờ viết luật hai điều kiện: đúng đường dẫn **và** IP không có trong danh sách.
+
+```bash wrap
+ip vanphong > van-phong.txt
+danhsach van-phong.txt
+cat > quan-tri.conf <<'EOF'
+SecRule REQUEST_FILENAME "@rx ^/quan-tri(/|$)" "id:1400,phase:1,deny,status:403,t:none,t:urlDecodeUni,t:normalizePath,t:lowercase,log,msg:'quan-tri: ngoai danh sach',chain"
+  SecRule REMOTE_ADDR "!@ipMatchFromFile /etc/modsecurity.d/van-phong.txt" "t:none"
+EOF
+kichhoat quan-tri.conf
+goi vanphong /quan-tri
+goi khach /quan-tri
+goi khach /
+```
+
+```text wrap
+200 vanphong /quan-tri
+403 khach /quan-tri
+200 khach /
+```
+
+`REMOTE_ADDR` là IP của bên đang nối tới WAF. Dấu `!` nghĩa là "không khớp".
+
+Khách thử khai IP văn phòng trong header:
+
+```bash wrap
+goi khach /quan-tri -H "X-Forwarded-For: $(ip vanphong)"
+```
+
+```text wrap
+403 khach /quan-tri *
+```
+
+Không qua, vì luật nhìn kết nối, không nhìn header.
+
+Còn một câu hỏi: văn phòng được vào `/quan-tri`, vậy có được miễn kiểm tra không?
+
+```bash wrap
+docker exec lab-vanphong curl -s -o /dev/null -w '%{http_code}\n' 'http://lab-waf:8080/quan-tri?file=../../etc/passwd'
+```
+
+```text wrap
+403
+```
+
+Không. Luật này chỉ **không chặn** văn phòng, các luật tấn công vẫn chạy. Hãy giữ hai việc đó tách nhau: một máy trong văn phòng cũng có thể nhiễm mã độc.
+
+### Sai lầm: cấp quyền theo X-Forwarded-For
+
+Có người thấy IP khách nằm trong `X-Forwarded-For` nên đổi luật sang đọc header đó:
+
+```bash wrap
+sed 's/REMOTE_ADDR/REQUEST_HEADERS:X-Forwarded-For/' quan-tri.conf > tin-header.conf
+kichhoat tin-header.conf
+goi khach /quan-tri -H "X-Forwarded-For: $(ip vanphong)"
+goi khach /quan-tri
+```
+
+```text wrap
+200 khach /quan-tri *
+200 khach /quan-tri
+```
+
+Hỏng hai lần:
+
+- Dòng đầu: khách khai IP văn phòng và được vào.
+- Dòng sau tệ hơn: khách **không gửi header** cũng vào được. Không có header thì không có gì để so, nên luật không khớp và không chặn.
+
+Cửa quản trị đang mở cho tất cả, mà WAF không báo lỗi nào. Luật dạng "không thuộc danh sách thì chặn" phải được thử với cả trường hợp **thiếu** dữ liệu.
+
+### Khi trước WAF có một proxy
+
+Vậy tại sao người ta vẫn dùng `X-Forwarded-For`? Vì nhiều hệ thống có một proxy đứng trước. Dựng thử:
+
+```bash wrap
+cat > proxy.conf <<'EOF'
+server {
+  listen 80;
+  location / {
+    proxy_pass http://lab-waf:8080;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+}
+EOF
+docker run -d --name lab-proxy --network lab-edge \
+-v "$PWD/proxy.conf":/etc/nginx/conf.d/default.conf:ro \
+nginx:1.30.9-alpine-slim
+```
+
+Thêm lệnh `qua`: gửi request từ một máy khách, nhưng đi qua proxy.
+
+```bash wrap
+qua() { docker exec "lab-$1" curl -s -o /dev/null -w "%{http_code} proxy $1 $2${3:+ *}\n" "${@:3}" "http://lab-proxy$2"; }
+kichhoat quan-tri.conf
+qua vanphong /quan-tri
+qua khach /quan-tri
+```
+
+```text wrap
+403 proxy vanphong /quan-tri
+403 proxy khach /quan-tri
+```
+
+Văn phòng bị chặn. WAF chỉ thấy một IP cho mọi người: IP của proxy. Cách chữa vội là thêm IP đó vào danh sách:
+
+```bash wrap
+ip proxy >> van-phong.txt
+danhsach van-phong.txt
+kichhoat quan-tri.conf
+qua vanphong /quan-tri
+qua khach /quan-tri
+```
+
+```text wrap
+200 proxy vanphong /quan-tri
+200 proxy khach /quan-tri
+```
+
+Giờ ai đi qua proxy cũng vào được. Cho một IP dùng chung vào danh sách là cho **mọi người** sau IP đó.
+
+### Tin đúng người ghi header
+
+Cách đúng: chỉ đọc `X-Forwarded-For` khi kết nối đến từ proxy của mình, và chỉ tin phần do proxy đó ghi. nginx có sẵn việc này:
+
+```bash wrap
+ip vanphong > van-phong.txt
+danhsach van-phong.txt
+cat > realip.conf <<EOF
+set_real_ip_from $(ip proxy);
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+EOF
+docker cp -q realip.conf lab-waf:/etc/nginx/conf.d/realip.conf
+kichhoat quan-tri.conf
+bonca() {
+qua vanphong /quan-tri
+qua khach /quan-tri
+qua khach /quan-tri -H "X-Forwarded-For: $(ip vanphong)"
+goi khach /quan-tri -H "X-Forwarded-For: $(ip vanphong)"
+}
+bonca
+```
+
+```text wrap
+200 proxy vanphong /quan-tri
+403 proxy khach /quan-tri
+403 proxy khach /quan-tri *
+403 khach /quan-tri *
+```
+
+Cả bốn đều đúng. Hai dòng cuối là hai kiểu giả:
+
+- **Giả rồi đi qua proxy**: header tới WAF có dạng `IP giả, IP khách`. Proxy ghi địa chỉ nó thấy vào **cuối**. nginx đọc từ cuối lên, bỏ qua địa chỉ thuộc danh sách tin cậy, và lấy địa chỉ đầu tiên không thuộc danh sách đó. Nó lấy đúng IP khách.
+- **Giả rồi gọi thẳng WAF**: kết nối không đến từ proxy, nên header bị bỏ qua.
+
+Giờ tin rộng ra, chỉ đổi một dòng:
+
+```bash wrap
+sed 's|^set_real_ip_from .*|set_real_ip_from 0.0.0.0/0;|' realip.conf > tin-het.conf
+docker cp -q tin-het.conf lab-waf:/etc/nginx/conf.d/realip.conf
+kichhoat quan-tri.conf
+bonca
+```
+
+```text wrap
+200 proxy vanphong /quan-tri
+403 proxy khach /quan-tri
+200 proxy khach /quan-tri *
+200 khach /quan-tri *
+```
+
+`0.0.0.0/0` là mọi địa chỉ IPv4. Hai kiểu giả đều lọt. Hai dòng đầu vẫn đẹp, nên nếu chỉ thử người dùng thật, bạn sẽ không thấy gì sai.
+
+Tóm lại, chỉ tin `X-Forwarded-For` khi đủ ba điều:
+
+1. Bạn biết chính xác proxy nào đứng trước, và khai đúng IP của nó.
+2. Kết nối đến từ proxy đó. Ai gọi thẳng thì header bị bỏ qua.
+3. Bạn lấy phần proxy ghi vào, tính từ cuối, không lấy địa chỉ đầu tiên.
+
+### Chặn một IP, chặn cả dải
+
+Trả cấu hình tin cậy về bản đúng, rồi chặn một IP bằng danh sách:
+
+```bash wrap
+docker cp -q realip.conf lab-waf:/etc/nginx/conf.d/realip.conf
+cat > chan-ip.conf <<'EOF'
+SecRule REMOTE_ADDR "@ipMatchFromFile /etc/modsecurity.d/chan.txt" "id:1410,phase:1,deny,status:403,t:none,log,msg:'IP trong danh sach chan'"
+EOF
+ip khach > chan.txt
+danhsach chan.txt
+kichhoat chan-ip.conf
+goi khach /
+goi vanphong /
+```
+
+```text wrap
+403 khach /
+200 vanphong /
+```
+
+Kẻ gây phiền hay đổi IP, nên người ta hay chặn cả dải. Thay nội dung danh sách, giữ nguyên luật:
+
+```bash wrap
+docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' lab-edge > chan.txt
+danhsach chan.txt
+kichhoat chan-ip.conf
+goi khach /
+goi vanphong /
+```
+
+```text wrap
+403 khach /
+403 vanphong /
+```
+
+Văn phòng bị chặn theo, vì nằm cùng dải. Xem dải đó lớn cỡ nào bằng `cat chan.txt`. Trên máy viết bài nó là `172.22.0.0/16`, tức 65.536 địa chỉ. Trước khi chặn một dải, hãy tìm trong log xem khách thật nào đang dùng nó.
+
+### Còn quốc gia thì sao
+
+Lab này **không mô phỏng quốc gia**. Muốn đổi IP ra quốc gia phải có cơ sở dữ liệu vị trí, mà image không kèm. IP của container trong lab lại là địa chỉ nội bộ, không thuộc quốc gia nào. Gắn nhãn "Việt Nam" cho một container rồi chặn nó thì chỉ là chặn IP thêm một lần.
+
+Điều cần nhớ là quốc gia được **suy ra** từ IP. Nó có thể sai, và người dùng VPN mang quốc gia của máy chủ VPN. Khách thật đi nước ngoài cũng bị tính là ở nước ngoài.
+
+### Dọn dẹp
+
+```bash wrap
+docker rm -f lab-proxy lab-waf lab-web lab-vanphong lab-khach
+docker network rm lab-edge
+cd .. && rm -r lab-bai-6
+```
+
+Bài 7 dùng lại hai image này. Nếu không học tiếp thì xoá chúng:
+
+```bash wrap
+docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx:1.30.9-alpine-slim
+```
+
+### Lỗi hay gặp
+
+**`Conflict. The container name … is already in use`**: container của bài trước vẫn còn. Chạy lệnh `docker rm -f` ở phần dọn dẹp rồi dựng lại.
+
+**`network with name lab-edge already exists`**: mạng của bài trước vẫn còn. Dùng luôn được, bỏ qua thông báo này.
+
+**Cổng 8080 bị chiếm**: chạy `docker rm -f lab-waf`, rồi chạy lại riêng lệnh `docker run` của `lab-waf` với `-p 127.0.0.1:8081:8080`. Trong bài này chỉ phải sửa chỗ đó. Số `8080` trong `goi` và `proxy.conf` là cổng bên trong mạng của lab, giữ nguyên.
+
+**`kichhoat` in ra `emerg` kèm `Looking at:` và tên một file `.txt`**: luật trỏ tới danh sách chưa có trong WAF. Chạy `danhsach` trước, `kichhoat` sau. WAF vẫn chạy bản cũ.
+
+**Sửa danh sách mà kết quả không đổi**: trong lab, WAF chỉ đọc lại danh sách khi nạp cấu hình. Chạy `danhsach` rồi `kichhoat`.
+
+**`is not running`, mã `000`, hoặc văn phòng bỗng bị chặn sau khi khởi động lại Docker**: container đã dừng, và IP có thể đổi khi chạy lại. Máy khách cũng tự dừng sau 24 giờ. Chạy lần lượt:
+
+```bash wrap
+for may in web waf proxy; do
+docker restart lab-$may
+done
+docker restart lab-vanphong lab-khach
+```
+
+Chưa dựng proxy thì bỏ qua lỗi của `lab-proxy`, rồi chạy lại `ip vanphong > van-phong.txt`, `danhsach van-phong.txt`, và `kichhoat` với file `.conf` bạn đang dùng, ví dụ `kichhoat quan-tri.conf`. Đã dựng proxy thì chạy lại khối tạo `realip.conf` ở mục "Tin đúng người ghi header", vì IP của proxy cũng có thể đổi.
+
+**`command not found` với `goi`, `qua` hoặc `danhsach`**: bạn đã mở terminal mới. Vào lại `lab-bai-6` và tạo lại các lệnh ngắn.
+
+</Practice>
+
+## Từ lab sang Akamai
+
+Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa thử trên tài khoản thật.
+
+| Trong lab | Trên Akamai |
+| :-- | :-- |
+| `SecRule` tự viết | Custom rule: danh sách điều kiện, nối bằng AND hoặc OR |
+| `deny` trong luật | Hành động đặt ở từng security policy: `alert`, `deny` hoặc `none` |
+| `t:normalizePath` | Tuỳ chọn chuẩn hoá của điều kiện đường dẫn |
+| `van-phong.txt`, `chan.txt` | Client list hoặc network list |
+| `chan-ip.conf` | IP/Geo Firewall |
+| `REMOTE_ADDR` | IP nối tới edge |
+| `realip.conf` | Tuỳ chọn xét `X-Forwarded-For` trong điều kiện IP |
+
+Những chỗ khác với lab:
+
+- **Luật có thể hết hạn.** Tài liệu API của custom rule có mục thời gian hiệu lực, và ghi rằng mặc định luật hoạt động 30 ngày. Luật hết hạn thì không còn kích hoạt. Với luật bảo vệ trang quản trị, khi đó lớp chặn này biến mất và trang mở lại cho mọi người. Hãy mở từng luật xem ngày kết thúc, và đặt lịch nhắc.
+- **Các lớp chạy theo thứ tự.** Sơ đồ trong tài liệu App & API Protector xếp: IP, quốc gia, rate control, slow POST, custom rule, rồi mới tới WAF. Lớp nào Deny thì request dừng ở đó.
+- **Danh sách có vòng đời riêng.** Client list có phiên bản và được kích hoạt riêng cho Staging, Production. Mỗi mục có thể có ngày hết hạn, hợp với việc chặn tạm.
+- **Danh sách chứa nhiều thứ hơn IP.** Có loại cho quốc gia, số hiệu mạng (ASN), dấu vân tay TLS và vài loại khác. Mỗi loại có giới hạn số mục riêng.
+- **IP/Geo Firewall có hai chế độ.** Một là chặn những gì bạn liệt kê. Hai là chặn tất cả, trừ những gì được phép. Chế độ hai hợp với website nội bộ. Với website công khai, nó chặn mọi khách chưa có trong danh sách. Theo tài liệu API, chặn theo IP, quốc gia hay ASN chỉ có Deny, không có Alert để chạy thử. Muốn đo trước, hãy viết custom rule cùng điều kiện ở Alert. Trước khi bật chế độ hai, kiểm tra danh sách được phép có IP của bạn, và thử trên Staging.
+- **Xét `X-Forwarded-For` là một lựa chọn.** Custom rule và rate policy đều có. Các trang đã đọc không nói rõ nó lấy địa chỉ nào trong header. Nếu khách nối thẳng tới edge, hãy dùng IP của kết nối. Nếu có proxy đứng trước edge, hãy thử trên Staging với một header giả trước khi tin.
+- **Có hai loại danh sách được tha, đừng lẫn.** Theo tài liệu Terraform cho gói Web Application Protector, IP trong *bypass network lists* được bỏ qua Web Application Firewall. Theo tài liệu bản Hybrid, *Block exceptions* của IP/Geo Firewall chỉ bỏ qua việc chặn theo IP, quốc gia và ASN, các lớp khác vẫn kiểm tra. `van-phong.txt` trong lab gần với loại thứ hai: văn phòng vẫn bị kiểm tra tấn công. Đừng dùng bypass chỉ để cho văn phòng vào trang quản trị.
+
+Ở phía máy chủ gốc, ba điều kiện tin cậy vẫn đúng, chỉ khác là proxy đứng trước giờ là edge của Akamai. Bài 1 đã nói về `True-Client-IP`: nếu dùng header này, hãy tắt tuỳ chọn cho client tự đặt giá trị. Và máy chủ gốc chỉ nên nhận kết nối từ edge, phần đó ở bài 8.
+
+<Practice kind="vendor" needs="cần tài khoản · không bắt buộc để học tiếp" warning="Viết theo tài liệu công khai, chưa chạy thử trên tài khoản thật.">
+
+## Làm trên Akamai
+
+Tên menu có thể đổi. Chọn một việc nhỏ, ví dụ giới hạn trang quản trị.
+
+1. Tạo client list loại IP. Ghi tên rõ nghĩa, người phụ trách, và lý do cho từng mục.
+2. Kích hoạt danh sách trên Staging.
+3. Tạo custom rule với hai điều kiện nối bằng AND: đường dẫn quản trị, và IP **không** thuộc danh sách.
+4. Xem thời gian hiệu lực của luật. Ghi ngày hết hạn vào lịch.
+5. Trong security policy, đặt hành động là **Alert**. Kích hoạt cấu hình trên Staging.
+6. Thử đủ bộ: từ văn phòng, từ mạng điện thoại, có header giả, và các cách viết khác của đường dẫn.
+7. Lên Production vẫn với Alert. Đọc log xem có ai hợp lệ nằm ngoài danh sách: người làm từ xa, hệ thống giám sát, đối tác.
+8. Chuyển sang **Deny**. Giữ sẵn một cách vào khác, để không tự khoá mình ở ngoài khi IP văn phòng đổi.
+
+Giới hạn IP không thay cho đăng nhập. Trang quản trị vẫn cần mật khẩu mạnh và xác thực nhiều bước.
+
+</Practice>
+
+## Kiểm tra nhanh
+
+<Quiz
+	id="courses/akamai-waf-ddos/custom-rules-client-lists/1"
+	question="Luật chặn khi X-Forwarded-For không thuộc danh sách văn phòng. Khách không gửi header này thì sao trong lab?"
+	options={["Bị chặn vì không có trong danh sách", "WAF báo lỗi cấu hình", "Vào được, vì không có gì để so"]}
+	answer={2}
+	explain="Không có header thì luật không khớp, nên không chặn. Hãy luôn thử cả trường hợp thiếu dữ liệu."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/custom-rules-client-lists/2"
+	question="Header tới WAF là: IP giả, IP khách. Kết nối đến từ proxy của bạn. Nên lấy địa chỉ nào?"
+	options={["Địa chỉ cuối, do proxy ghi vào", "Địa chỉ đầu tiên", "Cả hai"]}
+	answer={0}
+	explain="Proxy ghi địa chỉ nó thấy vào cuối. Phần đứng trước là do bên gửi tự viết."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/custom-rules-client-lists/3"
+	question="Mọi khách đi qua một proxy. Thêm IP của proxy vào danh sách văn phòng thì sao?"
+	options={["Chỉ văn phòng vào được", "Ai đi qua proxy cũng vào được", "Không ai vào được"]}
+	answer={1}
+	explain="WAF chỉ thấy IP của proxy. Cho IP dùng chung vào danh sách là cho mọi người đứng sau nó."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/custom-rules-client-lists/4"
+	question="Vì sao lab không chặn thử theo quốc gia?"
+	options={["Vì IP trong lab là địa chỉ nội bộ, không thuộc quốc gia nào", "Vì WAF không đọc được IP", "Vì chặn theo quốc gia luôn chính xác nên không cần thử"]}
+	answer={0}
+	explain="Quốc gia được suy ra từ IP công khai qua một cơ sở dữ liệu. Lab không có cả hai."
+/>
+
+<Quiz
+	id="courses/akamai-waf-ddos/custom-rules-client-lists/5"
+	question="Văn phòng được vào /quan-tri. Có nên miễn luôn mọi kiểm tra tấn công cho IP đó?"
+	options={["Nên, vì văn phòng đáng tin", "Nên, để trang quản trị nhanh hơn", "Không, máy trong văn phòng cũng có thể bị lợi dụng"]}
+	answer={2}
+	explain="Cho phép vào một đường dẫn khác với miễn kiểm tra. Trong lab, request xấu từ văn phòng vẫn nhận 403."
+/>
+
+Bạn đã biết cách nói với WAF "ai được vào đâu", và biết lúc nào chữ "ai" đó đáng tin. Nhưng một IP hợp lệ vẫn có thể gửi quá nhiều. [Bài 7](/courses/akamai-waf-ddos/ddos-tang-7/) sẽ đếm request theo thời gian và chọn ngưỡng.
