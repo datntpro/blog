@@ -2,6 +2,8 @@
 title: "Akamai WAF và DDoS cho người mới"
 description: "Hiểu Akamai đứng ở đâu, dựng WAF ngay trên máy mình, rồi học cách chặn tấn công mà không chặn nhầm khách."
 publishDate: 2026-12-29
+# khoá đã chuyển sang https://pioneer.io.vn (xem public/_redirects)
+draft: true
 cover:
   line1: "Akamai WAF và DDoS"
   line2: "cho người mới"
