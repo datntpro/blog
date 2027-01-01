@@ -256,7 +256,7 @@ cham
 khách thật dính luật chặn: 1/6, tấn công bị bắt: 3/4
 ```
 
-Mẫu SQL injection trong ô tìm kiếm giờ đi lọt. Ô tìm kiếm thường dẫn thẳng vào cơ sở dữ liệu, nên đây là chỗ không nên bỏ trống. Mẫu `../../etc/passwd` vẫn bị bắt, chỉ nhờ một luật đọc cả địa chỉ thay vì đọc `q`. Còn khách viết bình luận vẫn dính.
+Mẫu SQL injection trong ô tìm kiếm giờ đi lọt. Ô tìm kiếm thường dẫn thẳng vào cơ sở dữ liệu, nên đây là chỗ không nên bỏ trống. Mẫu `../../etc/passwd` vẫn bị bắt, nhờ hai luật 930100 và 930110 còn đọc cả địa chỉ, không chỉ đọc `q`. Còn khách viết bình luận vẫn dính.
 
 ### Cách hẹp: một luật, một đường dẫn, một ô
 
@@ -273,6 +273,8 @@ khách thật dính luật chặn: 1/6, tấn công bị bắt: 4/4
 ```
 
 Đọc dòng này như một câu: nếu đường dẫn đúng là `/tim-kiem`, thì luật 930120 đừng nhìn tham số `q`. Các luật khác vẫn nhìn `q`. Luật 930120 vẫn nhìn mọi chỗ khác.
+
+Lab chỉ có một website. Nếu WAF phục vụ nhiều hostname, hãy giới hạn thêm theo hostname, nếu không ngoại lệ áp dụng cho `/tim-kiem` của mọi website.
 
 Không mất tấn công nào. Còn một khách. Hỏi log xem ai:
 
@@ -316,17 +318,23 @@ Ngoại lệ nào cũng mở một khe. Hãy biết khe đó rộng bao nhiêu:
 ```bash wrap
 danhdau
 tim '/etc/hosts'
+tim '/etc/sudoers'
+tim '/etc/nginx/nginx.conf'
 tim '/etc/passwd'
 baocao
 ```
 
 ```text wrap
 200  tìm: /etc/hosts
+200  tìm: /etc/sudoers
+200  tìm: /etc/nginx/nginx.conf
 200  tìm: /etc/passwd
 1  932160  /tim-kiem  ARGS:q
 ```
 
-Ô tìm kiếm không còn phản ứng với `/etc/hosts`. Với `/etc/passwd`, luật 932160 vẫn bắt được một mình. Khe này chấp nhận được, vì ô tìm kiếm không mở file nào theo tên khách gõ. Nếu một ngày nó làm vậy, ngoại lệ này phải được xem lại.
+Khe này rộng hơn một cái tên. Luật 930120 so nội dung với danh sách gần một nghìn tên file và thư mục, và bạn vừa bỏ cả danh sách đó ở ô `q`, không riêng `/etc/hosts`. Trước khi có ngoại lệ, cả bốn câu trên đều bị tính là sẽ chặn. Giờ chỉ còn `/etc/passwd`, nhờ luật 932160 có danh sách riêng và hai danh sách chỉ trùng vài tên. Ô bình luận cũng mở một khe như vậy.
+
+Với ô tìm kiếm của lab, khe này chấp nhận được, vì nó không mở file nào theo tên khách gõ. Nếu một ngày nó làm vậy, ngoại lệ này phải được xem lại.
 
 Vì thế, hãy ghi kèm mỗi ngoại lệ: lý do, người duyệt, ngày xem lại.
 
@@ -413,6 +421,8 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 
 **`Conflict. The container name "/lab-waf" is already in use`**: container của bài trước vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
 
+**Cổng 8080 bị chiếm, hoặc mạng `lab-edge` đã tồn tại**: xem mục "Lỗi hay gặp" của [bài 3](/courses/akamai-waf-ddos/security-configuration-dau-tien/). Nếu đổi sang cổng 8081, trong bài này bạn sửa bốn chỗ: `-p 127.0.0.1:8081:8080` khi dựng `lab-waf`, và địa chỉ trong ba hàm `tim`, `binhluan`, `tai`.
+
 **`xau` in `403` ngay từ đầu**: container đang ở chế độ chặn. Bạn dựng thiếu `-e MODSEC_RULE_ENGINE=DetectionOnly`, hoặc đang dùng lại container của bài 4.
 
 **`cham` không đổi sau khi thêm ngoại lệ**: ngoại lệ không khớp request nào, và WAF không báo gì. Hay gặp nhất là sai đường dẫn, ví dụ `/tim-kiem/` thừa dấu gạch, hoặc sai tên tham số. So từng chữ với dòng trong `baocao`.
@@ -435,14 +445,14 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | `ARGS:q` trong báo cáo | `ruleSelectors` |
 | `Matched Data` | `ruleData` |
 | Ngoại lệ trong `ngoai-le.conf` | Điều kiện và ngoại lệ của attack group hoặc của từng luật |
-| `REQUEST_FILENAME "@streq /tim-kiem"` | Điều kiện theo đường dẫn |
+| `REQUEST_FILENAME "@streq /tim-kiem"` | Điều kiện theo đường dẫn; với attack group thì cần advanced exception |
 | `ctl:ruleEngine=On` | Hành động `deny` |
 
 Các trường bắt đầu bằng `rule` trong dữ liệu SIEM được mã hoá base64 và URL. Tài liệu có sẵn các bước giải mã.
 
 Bốn chỗ cần chú ý:
 
-- **Gói quyết định độ hẹp.** Ngoại lệ theo attack group có ở mọi gói. Ngoại lệ cho từng luật cần Advanced Security Management. Ngoại lệ theo nhóm rộng hơn lab: nó áp dụng cho cả nhóm, không chỉ một luật. Hãy thu hẹp bằng đường dẫn và tên tham số.
+- **Gói quyết định độ hẹp.** Ngoại lệ theo attack group có ở mọi gói. Ngoại lệ cho từng luật cần Advanced Security Management. Ngoại lệ theo nhóm rộng hơn lab: nó áp dụng cho cả nhóm, không chỉ một luật. Hãy thu hẹp bằng tên tham số. Giới hạn thêm theo đường dẫn hoặc hostname cho một nhóm chỉ làm được khi tài khoản đã bật tính năng advanced exception.
 - **Bật Deny theo từng nhóm.** Lab chuyển cả hostname một lúc. Trên Akamai, bạn chuyển nhóm sạch trước và để nhóm còn nghi ngờ ở Alert.
 - **Có gợi ý tự động.** Adaptive Security Engine tìm các mẫu giống chặn nhầm và đề xuất ngoại lệ để bạn nhận hoặc từ chối. Gợi ý không biết ứng dụng của bạn dùng ô đó làm gì, nên vẫn phải qua bước phân loại.
 - **Penalty box làm chặn nhầm nặng hơn.** Nếu bật, máy khách kích hoạt một Deny của WAF sẽ chịu hành động của penalty box thêm 10 phút, cho mọi request. Một câu tìm kiếm bị hiểu lầm có thể khiến khách mất cả phiên mua hàng.
@@ -460,7 +470,7 @@ Tên menu có thể đổi. Làm với **một attack group** mỗi lần.
 1. Để Alert vài tuần, đủ cả ngày thường, cuối tuần và một đợt khuyến mãi nếu có.
 2. Mở báo cáo sự kiện bảo mật, lọc theo một nhóm. Gom theo luật, đường dẫn và tham số, như `baocao`.
 3. Đọc nội dung của từng cụm và phân loại cùng người hiểu ứng dụng.
-4. Với khách thật, viết ngoại lệ có đủ đường dẫn và tên tham số. Ghi lý do và ngày xem lại.
+4. Với khách thật, viết ngoại lệ theo đúng tên tham số. Nếu tài khoản có advanced exception, giới hạn thêm theo đường dẫn. Nếu không, ngoại lệ áp dụng cho tham số đó ở mọi đường dẫn của policy, nên hãy thử lại cả những trang khác dùng cùng tên tham số. Ghi lý do và ngày xem lại.
 5. Kích hoạt trên Staging. Chạy lại bộ đề của bạn: request tốt phải qua, request xấu phải để lại cảnh báo. Chỉ thử trên website của mình.
 6. Kích hoạt trên Production, vẫn để Alert. Theo dõi thêm cho tới khi nhóm đó không còn khách thật.
 7. Chuyển nhóm đó sang **Deny**, qua Staging rồi Production. Chọn giờ có người trực.

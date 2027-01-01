@@ -93,14 +93,16 @@ nhatky | tail -n +$((truoc+1)) |
 grep -oE '"ruleId":"[0-9]+"[^}]*"attack-[a-z-]+"[^}]*paranoia-level/[0-9]' |
 sed -E 's/"ruleId":"([0-9]+)".*"severity":"([0-9])".*"attack-([a-z-]+)".*level.([0-9])$/\1 \3 \2 \4/' |
 awk '{d=7-$3; t+=d; print $1, $2, "+" d, "mức " $4} END {print "cộng:", t+0}'
+nhatky | tail -n +$((truoc+1)) | grep -o 'Total Score: [0-9]*' | sed 's/Total Score/WAF tính/'
 }
 ```
 
 - `ma` gửi request và chỉ lấy mã trả lời.
 - `thu` đếm số bản ghi trước khi gửi, rồi chỉ đọc bản ghi mới. Nhờ vậy, request không khớp luật nào sẽ hiện `cộng: 0`, thay vì hiện nhầm điểm của request trước.
 - Mỗi dòng gồm số luật, nhóm, điểm cộng, và mức paranoia của luật đó.
+- `cộng` là tổng của các dòng nhìn thấy. `WAF tính` là con số chính thức, lấy từ luật 949110. Nó chỉ hiện khi tổng chạm ngưỡng, và có lúc cao hơn `cộng`; bạn sẽ gặp ở phần tiếng Việt.
 
-Log không ghi sẵn điểm. Nó ghi `severity`, tức mức nghiêm trọng. CRS đổi mức đó ra điểm theo bảng này:
+Log không ghi sẵn điểm của từng luật. Nó ghi `severity`, tức mức nghiêm trọng. CRS đổi mức đó ra điểm theo bảng này:
 
 | `severity` trong log | Tên | Điểm |
 | :-- | :-- | :-- |
@@ -119,6 +121,7 @@ thu "1' OR '1'='1"
 403  1' OR '1'='1
 942100 sqli +5 mức 1
 cộng: 5
+WAF tính: 5
 ```
 
 Nếu ứng dụng ghép thẳng chuỗi này vào câu SQL, điều kiện `'1'='1'` luôn đúng và câu truy vấn có thể trả về mọi dòng.
@@ -138,6 +141,7 @@ thu '<script>alert(1)</script>'
 941160 xss +5 mức 1
 941390 xss +5 mức 1
 cộng: 20
+WAF tính: 20
 ```
 
 Bốn luật nhìn cùng một chuỗi theo bốn cách. 941100 dùng libinjection. 941110 tìm thẻ `script`. 941160 tìm các thẻ HTML nguy hiểm. 941390 tìm lời gọi hàm như `alert(`.
@@ -158,6 +162,7 @@ thu 'cách dùng thẻ <script>'
 941110 xss +5 mức 1
 941160 xss +5 mức 1
 cộng: 15
+WAF tính: 15
 ```
 
 Câu hỏi vô hại này được **15 điểm**, gấp ba lần mẫu SQL injection thật. Ba luật cùng khớp, nhưng cả ba dựa trên một dấu hiệu duy nhất: chữ `<script>`.
@@ -199,29 +204,34 @@ SecAction "id:1100,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level=3"
 EOF
 ```
 
-Lệnh `bang` gửi năm request và in kết quả trên một dòng. Hai request đầu là tấn công, ba request sau là khách thật:
+Lệnh `bang` gửi năm request và in kết quả trên một dòng, còn `cot` in tên các cột. Hai request đầu là tấn công, ba request sau là khách thật:
 
 ```bash wrap
+cot() {
+echo '403: chặn, 200: cho qua'
+echo '           sql xss hoi co  nam'
+}
 bang() {
-printf '%-12s' "$1"
-for q in "1' OR '1'='1" '<script>alert(1)</script>' 'cách dùng thẻ <script>' 'áo khoác -- size L' 'áo khoác nam'; do printf '%s   ' "$(ma "$q")"; done
+printf '%-11s' "$1"
+for q in "1' OR '1'='1" '<script>alert(1)</script>' 'cách dùng thẻ <script>' 'áo khoác -- size L' 'áo khoác nam'; do printf '%s ' "$(ma "$q")"; done
 echo
 }
-echo '            sqli  xss   hoi   size  nam'
+cot
 bang mac-dinh
 for c in nguong-10 nguong-16 paranoia-2 paranoia-3; do kichhoat $c.conf; bang $c; done
 ```
 
 ```text wrap
-            sqli  xss   hoi   size  nam
-mac-dinh    403   403   403   200   200
-nguong-10   200   403   403   200   200
-nguong-16   200   403   200   200   200
-paranoia-2  403   403   403   403   200
-paranoia-3  403   403   403   403   403
+403: chặn, 200: cho qua
+           sql xss hoi co  nam
+mac-dinh   403 403 403 200 200
+nguong-10  200 403 403 200 200
+nguong-16  200 403 200 200 200
+paranoia-2 403 403 403 403 200
+paranoia-3 403 403 403 403 403
 ```
 
-Cột `hoi` là câu hỏi về thẻ script, `size` là "áo khoác \-\- size L", `nam` là "áo khoác nam".
+Cột `hoi` là câu hỏi về thẻ script, `co` là câu có cỡ áo "áo khoác \-\- size L", `nam` là "áo khoác nam".
 
 Đọc từng dòng:
 
@@ -246,15 +256,19 @@ thu 'giá < 500k'
 403  áo khoác nam
 920272 protocol +5 mức 3
 cộng: 5
+WAF tính: 10
 200  ao khoac nam
 cộng: 0
 403  giá < 500k
 920272 protocol +5 mức 3
 942460 sqli +3 mức 3
 cộng: 8
+WAF tính: 13
 ```
 
 Luật 920272 thuộc nhóm giao thức. Nó chỉ chấp nhận một dải ký tự ASCII hẹp, mà chữ tiếng Việt có dấu nằm ngoài dải đó. Bỏ dấu thì qua.
+
+`WAF tính` cao hơn `cộng` đúng 5 điểm. Chữ có dấu nằm trong tham số `q`, mà `q` cũng nằm trong địa chỉ. Luật 920272 đọc cả hai chỗ nên khớp hai lần, còn log chỉ ghi một dòng. Khi hai số khác nhau, hãy tin `WAF tính`.
 
 Với website tiếng Việt, bật mức 3 mà chưa viết ngoại lệ nghĩa là chặn gần như mọi ô nhập. Đây là lý do phải thử bằng dữ liệu thật của mình, không chép cấu hình từ bài viết tiếng Anh.
 
@@ -278,7 +292,7 @@ thu 'áo khoác -- size L'
 cộng: 5
 ```
 
-Khách vẫn vào được, dù `thu` cộng ra 5. Luật mức 2 đã chạy và để lại dấu, nhưng điểm của nó không tính vào quyết định chặn. Bạn có danh sách chỗ cần sửa **trước khi** lên mức 2.
+Khách vẫn vào được, dù `thu` cộng ra 5. Luật mức 2 đã chạy và để lại dấu, nhưng điểm của nó không tính vào quyết định chặn. Vì vậy cũng không có dòng `WAF tính`. Bạn có danh sách chỗ cần sửa **trước khi** lên mức 2.
 
 So với bài 3, cách này có điểm hơn: luật cũ vẫn đang chặn. Chỉ luật mới ở chế độ xem thử.
 
@@ -299,12 +313,15 @@ EOF
 SAU=/etc/modsecurity.d/owasp-crs/rules/RESPONSE-999-EXCLUSION-RULES-AFTER-CRS.conf
 docker cp -q nhom.conf lab-waf:$SAU
 kichhoat bo-tong.conf
+cot
 bang nhom
 nhatky | grep -oE '"message":"(SQLi|XSS): [A-Za-z]+"'
 ```
 
 ```text wrap
-nhom        403   200   200   200   200
+403: chặn, 200: cho qua
+           sql xss hoi co  nam
+nhom       403 200 200 200 200
 "message":"SQLi: Deny"
 "message":"XSS: Alert"
 "message":"XSS: Alert"
@@ -319,11 +336,14 @@ Cả mẫu XSS thật lẫn câu hỏi của khách đều đi qua và để l�
 sed 's/id:1202,phase:2,pass/id:1202,phase:2,deny,status:403/' nhom.conf > nhom-2.conf
 docker cp -q nhom-2.conf lab-waf:$SAU
 kichhoat bo-tong.conf
+cot
 bang nhom-2
 ```
 
 ```text wrap
-nhom-2      403   403   403   200   200
+403: chặn, 200: cho qua
+           sql xss hoi co  nam
+nhom-2     403 403 403 200 200
 ```
 
 Tấn công bị chặn, và khách hỏi về thẻ cũng vậy. Đặt hành động theo nhóm giúp bạn đi từng bước, nhóm nào sạch thì chặn trước. Nó không tự sửa được chặn nhầm trong nhóm.
@@ -348,7 +368,7 @@ cộng: 25
 
 Năm dòng luật khớp, thuộc hai nhóm, mà vẫn `200`. Bạn chỉ viết hành động cho SQLi và XSS, nên `lfi` và `rce` không ai quyết định. Khi chọn hành động theo nhóm, hãy đi hết danh sách nhóm, kể cả nhóm bạn định để ghi nhận.
 
-Nếu bạn nhớ con số 30 của bài 1: luật 930100 khớp hai chỗ nhưng log chỉ ghi một dòng, nên `thu` cộng thiếu 5. Tổng chính thức là số trong luật 949110.
+Nếu bạn nhớ con số 30 của bài 1: luật 930100 khớp hai chỗ nhưng log chỉ ghi một dòng, nên `thu` cộng thiếu 5. Tổng chính thức là dòng `WAF tính`, lấy từ luật 949110. Ở bước này bạn không thấy nó, vì ngưỡng đang là 1000.
 
 ### Dọn dẹp
 
@@ -367,6 +387,8 @@ docker image rm owasp/modsecurity-crs:4.25.3-nginx-alpine-202612290212-lts nginx
 ### Lỗi hay gặp
 
 **`Conflict. The container name "/lab-waf" is already in use`**: container của bài trước vẫn còn. Chạy `docker rm -f lab-waf lab-web` rồi dựng lại.
+
+**Cổng 8080 bị chiếm, hoặc mạng `lab-edge` đã tồn tại**: xem mục "Lỗi hay gặp" của [bài 3](/courses/akamai-waf-ddos/security-configuration-dau-tien/). Nếu đổi sang cổng 8081, trong bài này bạn sửa hai chỗ: `-p 127.0.0.1:8081:8080` khi dựng `lab-waf`, và địa chỉ trong hàm `ma`. Các hàm `thu` và `bang` gọi `ma` nên không phải sửa.
 
 **`thu` in `000`**: WAF chưa sẵn sàng hoặc đã dừng. Đợi `(healthy)`, hoặc xem `docker ps -a`.
 
@@ -388,7 +410,7 @@ Phần này đối chiếu lab với tài liệu công khai của Akamai, chưa 
 | :-- | :-- | :-- |
 | Điểm gom ở đâu | Một tổng cho mọi nhóm | Ví dụ trong tài liệu cho thấy điểm riêng của một nhóm |
 | Bạn chọn gì | Ngưỡng và paranoia cho cả bộ luật | `alert`, `deny` hoặc `none` cho từng nhóm |
-| Chỉnh từng luật | Viết trong file cấu hình | Cần Advanced Security Management |
+| Chỉnh từng luật | Viết trong file cấu hình | Cần Advanced Security Management; ở chế độ Automatic còn là beta |
 | Mức paranoia | Có, từ 1 đến 4 | Không thấy trong các tài liệu đã đọc |
 | Mỗi luật mấy điểm | Công khai: 5, 4, 3, 2 | Không thấy công bố |
 
@@ -421,7 +443,7 @@ Với Adaptive Security Engine, API gọi hai chế độ là `ASE_AUTO` và `AS
 
 ### Xem thử trước khi nâng
 
-Nếu chọn Manual, Akamai có **evaluation mode**, chế độ đánh giá. Bộ luật mới chạy song song với bộ luật đang dùng. Nó không chặn, chỉ ghi lại hành động nó *sẽ* làm. Một đợt đánh giá kéo dài bốn tuần nếu bạn không dừng sớm.
+Akamai có **evaluation mode**, chế độ đánh giá, hữu ích nhất khi bạn tự lên lịch cập nhật. Bộ luật mới chạy song song với bộ luật đang dùng. Nó không chặn, chỉ ghi lại hành động nó *sẽ* làm. Một đợt đánh giá kéo dài bốn tuần nếu bạn không dừng sớm.
 
 Đó là ý bạn vừa làm với `thu-2.conf`: luật cũ vẫn chặn, luật mới chỉ để lại dấu. Theo tài liệu API, chế độ này có ở Kona Site Defender và App & API Protector có Advanced Security Management.
 
