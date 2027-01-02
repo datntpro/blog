@@ -34,7 +34,9 @@ test("không còn dựng trang khoá học và ảnh chia sẻ của khoá", () 
 });
 
 test("sitemap, RSS và chỉ mục tìm kiếm không còn URL khoá học", () => {
-	for (const file of readdirSync("dist").filter((f) => /^sitemap.*\.xml$/.test(f))) {
+	const sitemaps = readdirSync("dist").filter((f) => /^sitemap.*\.xml$/.test(f));
+	assert.ok(sitemaps.length > 0, "không thấy file sitemap nào trong dist");
+	for (const file of sitemaps) {
 		assert.ok(!/\/courses(\/|<)/.test(read(file)), file);
 	}
 	for (const file of ["rss.xml", "notes/rss.xml"]) {
@@ -48,8 +50,20 @@ test("sitemap, RSS và chỉ mục tìm kiếm không còn URL khoá học", () 
 	}
 });
 
-test("menu trỏ thẳng sang pioneer, không còn link /courses trên trang chủ", () => {
+test("menu trỏ thẳng sang pioneer, không file HTML nào còn link /courses", () => {
 	const html = read("index.html");
 	assert.match(html, new RegExp(`href="${TARGET}/"[^>]*>\\s*courses\\s*</a>`));
-	assert.ok(!/href="\/courses/.test(html));
+	// courses/index.html vẫn được dựng nhưng bị 301 trong _redirects che, không ai thấy.
+	const pages = (readdirSync("dist", { recursive: true }) as string[]).filter(
+		(f) => f.endsWith(".html") && f !== "courses/index.html",
+	);
+	assert.ok(pages.length > 0);
+	for (const file of pages) {
+		const text = read(file);
+		assert.ok(!/href="\/courses/.test(text), `${file}: link tương đối /courses`);
+		assert.ok(
+			!/https?:\/\/blog\.datnt\.work\/courses/.test(text),
+			`${file}: link tuyệt đối /courses`,
+		);
+	}
 });

@@ -33,6 +33,10 @@ export const readingPaths: ReadingPath[] = [
 				slug: "bao-mat-ai-agent-may-that",
 				why: "Khi agent đã chạy đều, đây là những chỗ nó từng làm nhầm và cách chặn.",
 			},
+			{
+				slug: "giam-token-ai-agent",
+				why: "Quy trình đã chạy được thì đo xem nó tốn bao nhiêu, rồi cắt chỗ không làm giảm chất lượng.",
+			},
 		],
 	},
 	{

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 510" width="900" height="510" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Chi phí worker trung bình mỗi PR qua 4 giai đoạn</title>
+<desc id="d">Trước (32 PR): tổng 5,85 USD, trong đó review 3,67 USD; Sau A (26 PR): tổng 4,53 USD, trong đó review 1,96 USD; Sau B (42 PR): tổng 5,24 USD, trong đó review 3,07 USD; Sau C (8 PR, ít mẫu): tổng 6,89 USD, trong đó review 3,60 USD.</desc>
+<rect width="900" height="510" rx="18" fill="#f8fafc"/>
+<text x="40" y="44" font-size="20" font-weight="700" fill="#0f172a">Chi phí worker trung bình mỗi PR (USD, ước tính theo giá API)</text>
+<rect x="40" y="62" width="14" height="14" rx="3" fill="#257de0"/><text x="62" y="75" font-size="16" fill="#334155">Review</text>
+<rect x="140" y="62" width="14" height="14" rx="3" fill="#f47230"/><text x="162" y="75" font-size="16" fill="#334155">Phần còn lại (plan, code, sửa, rebase)</text>
+<path d="M70 420H860" stroke="#94a3b8"/><text x="56" y="425" font-size="14" text-anchor="end" fill="#475569">0</text>
+<path d="M70 332H860" stroke="#e2e8f0"/><text x="56" y="337" font-size="14" text-anchor="end" fill="#475569">2</text>
+<path d="M70 244H860" stroke="#e2e8f0"/><text x="56" y="249" font-size="14" text-anchor="end" fill="#475569">4</text>
+<path d="M70 156H860" stroke="#e2e8f0"/><text x="56" y="161" font-size="14" text-anchor="end" fill="#475569">6</text>
+<rect x="130" y="258.5" width="90" height="161.5" fill="#257de0"/>
+<path d="M130 256.5V166.6q0 -4 4 -4H216q4 0 4 4V256.5Z" fill="#f47230"/>
+<text x="175.0" y="152.6" font-size="19" font-weight="700" text-anchor="middle" fill="#0f172a">5,85</text>
+<text x="228" y="344.3" font-size="15" fill="#334155">3,67</text>
+<text x="175.0" y="446" font-size="17" font-weight="700" text-anchor="middle" fill="#0f172a">Trước</text><text x="175.0" y="468" font-size="15" text-anchor="middle" fill="#475569">32 PR</text>
+<rect x="325" y="333.8" width="90" height="86.2" fill="#257de0"/>
+<path d="M325 331.8V224.7q0 -4 4 -4H411q4 0 4 4V331.8Z" fill="#f47230"/>
+<text x="370.0" y="210.7" font-size="19" font-weight="700" text-anchor="middle" fill="#0f172a">4,53</text>
+<text x="423" y="381.9" font-size="15" fill="#334155">1,96</text>
+<text x="370.0" y="446" font-size="17" font-weight="700" text-anchor="middle" fill="#0f172a">Sau A</text><text x="370.0" y="468" font-size="15" text-anchor="middle" fill="#475569">26 PR</text>
+<rect x="520" y="284.9" width="90" height="135.1" fill="#257de0"/>
+<path d="M520 282.9V193.4q0 -4 4 -4H606q4 0 4 4V282.9Z" fill="#f47230"/>
+<text x="565.0" y="179.4" font-size="19" font-weight="700" text-anchor="middle" fill="#0f172a">5,24</text>
+<text x="618" y="357.5" font-size="15" fill="#334155">3,07</text>
+<text x="565.0" y="446" font-size="17" font-weight="700" text-anchor="middle" fill="#0f172a">Sau B</text><text x="565.0" y="468" font-size="15" text-anchor="middle" fill="#475569">42 PR</text>
+<rect x="715" y="261.6" width="90" height="158.4" fill="#257de0"/>
+<path d="M715 259.6V120.8q0 -4 4 -4H801q4 0 4 4V259.6Z" fill="#f47230"/>
+<text x="760.0" y="106.8" font-size="19" font-weight="700" text-anchor="middle" fill="#0f172a">6,89</text>
+<text x="813" y="345.8" font-size="15" fill="#334155">3,60</text>
+<text x="760.0" y="446" font-size="17" font-weight="700" text-anchor="middle" fill="#0f172a">Sau C</text><text x="760.0" y="468" font-size="15" text-anchor="middle" fill="#475569">8 PR, ít mẫu</text>
+<text x="40" y="494" font-size="14" fill="#475569">Số đậm trên cột là tổng; số bên phải cột là phần review. Mỗi giai đoạn có loại PR khác nhau.</text>
+</svg>
