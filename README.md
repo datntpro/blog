@@ -129,16 +129,9 @@ Nội dung ghi chú...
 
 `title` và `publishDate` là bắt buộc; `publishDate` phải đúng định dạng ISO 8601 có múi giờ (như ví dụ trên).
 
-## Thêm khoá học
+## Khoá học
 
-Tạo thư mục `content/courses/<slug-khoá>/`, không cần sửa code. CMS `/admin` chưa sửa được khoá học, sửa qua git.
-
-- `index.md`: thông tin khoá (`title`, `description`, `publishDate`, `outcomes`, `prerequisites`; tuỳ chọn `cover`, `notice`, `free`, `draft`).
-- `01-<slug-bài>.mdx`, `02-...`: mỗi bài một file. URL bỏ số đầu. `order` phải là dãy 1..n. Bài chưa viết chỉ cần `title`, `order`, `lab`, `draft: true` và hiện chữ "sắp có".
-- Bài đã đăng (`draft: false`) cần thêm `description`, `publishDate`, `checkedDate`, `sources`.
-- Trong bài dùng được `<EdgeFlow />`, `<Practice kind="local|vendor">` và `<Quiz />` mà không cần import.
-
-Đừng đổi slug bài sau khi đăng: tiến độ và quiz của người học lưu theo slug.
+Khoá học nay nằm ở [pioneer.io.vn](https://pioneer.io.vn/). Nội dung cũ trong `content/courses/` được giữ ở dạng draft, không dựng trang; URL `/courses/...` chuyển hướng 301 (`public/_redirects`). Không thêm khoá mới ở repo này.
 
 ## Deploy
 
